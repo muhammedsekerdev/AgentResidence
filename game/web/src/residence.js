@@ -54,8 +54,8 @@ export class Residence {
   lock(yes) { this.locked = yes; this.solids() }
   at(x, z) { for (const r of this.rooms) { const { min, max } = r.box; if (x >= min.x - .3 && x <= max.x + .3 && z >= min.z && z <= max.z) return r } return this.hall }
   /** Only the rooms that you can see are drawn. You look out through the glass, but the whole front wall of an office belongs to it. */
-  show(camera, all) {
-    if (all) { for (const r of this.rooms) r.seen = r.world.visible = true; return } M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(M, camera.coordinateSystem); const home = this.at(camera.position.x, camera.position.z), out = home === this.hall || frustum.intersectsBox(this.glass.get(home)), north = r => r.box.max.z < WIDE / 2;
+  show(camera, all, outside) {
+    if (all) { for (const r of this.rooms) r.seen = r.world.visible = true; return } M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(M, camera.coordinateSystem); const home = outside ? this.hall : this.at(camera.position.x, camera.position.z), out = home === this.hall || frustum.intersectsBox(this.glass.get(home)), north = r => r.box.max.z < WIDE / 2;
     for (const r of this.rooms) r.seen = r.world.visible = r === home || home === this.boss && r !== this.hall && !north(r) && frustum.intersectsBox(this.whole.get(r)) || out && (r === this.hall || (home === this.hall ? frustum.intersectsBox(this.whole.get(r)) : north(r) !== north(home) && frustum.intersectsBox(this.whole.get(r)))); for (const c of this.closed.values()) c.group.visible = this.hall.seen;
   }
   roof(on) { for (const r of this.rooms) r.roof.visible = on && r.world.visible }

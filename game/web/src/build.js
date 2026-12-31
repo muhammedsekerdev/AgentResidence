@@ -29,7 +29,7 @@ export class Room {
   rules(title, list, w, h, at, turn) { const mesh = this.image(board(title, list), w, h, at, turn, [1024, 512]), draw = now => redraw(mesh, 1024, 512, board(title, now)); this.works.rules = { mesh, w, h, pages: [], gadget: 'rules', reach: 2.6, draw, tabAt: () => -1, tick() {}, show() {}, leave() {} } }
   /** Tall windows on a wall. Local x goes along the wall, and the room is on the +z side. */
   windows(at, turn, length, parts, low = .3) {
-    const k = this.k; k.at(at, turn, () => {
+    const k = this.k; k.at(at, turn, () => { (this.panes ??= []).push({ m: k.stack.at(-1).clone(), length, parts, low }); // for fly.js
       k.add('stone', block(length, .035, .34), [0, low, .08]); k.add('wall', block(length, low, .16), [0, low / 2, 0]); k.add('black', block(length, .1, .16), [0, HIGH + .03, 0], { color: '#25262c' }); for (let i = 0; i <= parts; i++) k.add('black', round(.06, HIGH - low, .12, .006), [-length / 2 + i * length / parts, low + (HIGH - low) / 2, 0], { color: '#25262c' });
       for (const y of [low + .035, 2.42, HIGH - .04]) k.add('black', round(length, .055, .1, .006), [0, y, 0], { color: '#25262c' }); k.add('glass', new THREE.PlaneGeometry(length, HIGH - low - .04), [0, low + (HIGH - low) / 2, 0]);
       for (let i = 0; i < parts; i++) { const w = length / parts, x = -length / 2 + (i + .5) * w; k.add('fabric', tube(.035, w - .1), [x, HIGH - .1, .1], { turn: [0, 0, PI / 2], color: '#e9e2d6' }); const drop = random(.18, .34); k.add('fabric', block(w - .1, drop, .004), [x, HIGH - .1 - drop / 2, .135], { color: '#e9e2d6' }); k.add('steel', tube(.008, w - .1), [x, HIGH - .1 - drop, .135], { turn: [0, 0, PI / 2] }) }
