@@ -42,8 +42,10 @@ export class Team {
   find(text) { const t = text.toLocaleLowerCase('tr'); return this.projects.find(p => t.includes(p.name.toLocaleLowerCase('tr'))) }
   addProject(answers) { const taken = new Set(this.projects.map(p => p.slot)), project = { id: id(), slot: [...Array(64).keys()].find(i => !taken.has(i)), ...answers }; this.projects.push(project); return project }
   newPerson(role, project) { const record = { id: id(), role, active: true, agent: null, ...(project ? { project: project.id } : {}) }; if (role === 'worker') record.seat = this.freeSeat(project); this.people.push(record); return record }
+  /** An office with a coordinator is complete, also without workers. So is one where you said "go on like this". */
+  complete(project) { return !!this.managerOf(project) || !!project.settled }
   /** What is still missing on the first day, in the order of the questions. */
-  missing() { const list = []; if (!this.patron) list.push({ role: 'patron' }); if (!this.chief) list.push({ role: 'chief' }); if (!this.projects.length) list.push({ role: 'project' }); for (const project of this.projects) { if (!this.managerOf(project)) list.push({ role: 'manager', project }); if (!this.workersOf(project).length) list.push({ role: 'worker', project }) } return list }
+  missing() { const list = []; if (!this.patron) list.push({ role: 'patron' }); if (!this.chief) list.push({ role: 'chief' }); if (!this.projects.length) list.push({ role: 'project' }); for (const project of this.projects) if (!this.complete(project)) list.push({ role: 'manager', project }); return list }
 }
 /** Made-up projects for the test pictures. Their light is ready in assets/light. */
 export const sampleProjects = () => [
