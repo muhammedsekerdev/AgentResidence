@@ -4,13 +4,14 @@ import * as THREE from 'three';
 import { T } from './words.js';
 
 const el = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e }, button = (textContent, onclick, more) => el('button', { type: 'button', textContent, onclick, ...more });
-const BAR = 52;
+const BAR = 52, CENTER = new THREE.Vector2(), RAY = new THREE.Raycaster(), TURN = new THREE.Euler(0, 0, 0, 'YXZ'), Q = new THREE.Quaternion(), V = new THREE.Vector3(), W = new THREE.Vector3();
 
 export class Gadgets {
   /** open: 'pc', 'tv' or null, the one that fills your window. tvMode: 'off', 'full', 'small' (in the corner) or 'wall'. */
   constructor(game) {
     Object.assign(this, { game, open: null, moving: null, tvMode: 'off', app: 'agents', home: { tv: 'https://www.youtube.com/', pc: 'https://www.google.com/' }, volume: +(localStorage.tvVolume ?? .6), state: { pc: { tabs: [] }, tv: { tabs: [] } }, sent: {}, frames: 0 });
     this.box = document.getElementById('gadget'); this.bar = document.getElementById('small'); game.tell({ type: 'web', act: 'reset' }); addEventListener('resize', () => this.layout()); setInterval(() => { if (this.open === 'pc') this.clock() }, 5000);
+    this.looking = this.kept = null; document.addEventListener('pointerlockchange', () => this.locked());
   }
   get works() { return this.game.floor.boss?.works ?? {} }
   tell(on, act, more) { this.game.tell({ type: 'web', act, on, ...more }) }
@@ -57,26 +58,80 @@ export class Gadgets {
   /** First the camera goes near, then the screen fills the window. */
   use(kind, work = this.works[kind]) {
     if (kind === 'rules') { const { floor, you, crew, team } = this.game, room = floor.at(you.eye.x, you.eye.z); crew.openRules(team.projects.find(p => floor.offices.get(p.id) === room) ?? null); return true }
-    const { game } = this, { you, crew } = game; if (!work || this.open || this.moving || crew.busy || crew.maker.open) return false; if (!you.walking && game.state.view !== 'desk') game.setView('desk', true);
-    you.zoom = work; you.far = 1; you.mouse.x = you.mouse.y = 0; you.zoomEye.copy(game.camera.position); you.look = game.camera.quaternion.clone(); you.turned = 0; you.keys.clear(); you.body.vx = you.body.vz = 0; you.release(); document.body.classList.add('close'); this.moving = { kind, left: 1.1 }; return true;
+    const { game } = this, { you, crew } = game; if (!work || this.open || this.moving || crew.busy || crew.maker.open) return false; if (!you.walking && game.state.view !== 'desk') game.setView('desk', true); this.see(null);
+    you.zoom = work; you.far = 1; you.mouse.x = you.mouse.y = 0; you.zoomEye.copy(game.camera.position); you.look = game.camera.quaternion.clone(); you.turned = 0; you.keys.clear(); you.body.vx = you.body.vz = 0; you.release(); document.body.classList.add('close'); this.moving = { kind, left: this.kept && kind === 'pc' ? .7 : 1.1 }; return true;
   }
   update(dt) {
+    if (this.looking) { const { crew, you, state } = this.game; if (crew.busy || you.walking || state.view !== 'desk') { if (this.kept) this.kept.stood = false; this.leave() } } // something else needs you or the camera
     if ((this.wait = (this.wait ?? 0) - dt) <= 0 && this.old) { this.wait = .3; this.redraw() }
     if (this.moving && (this.moving.left -= dt) <= 0) { const { kind } = this.moving; this.moving = null; this.fill(kind) }
     if (this.tvMode === 'wall' || this.tvMode === 'small') { const seen = this.game.here === this.game.floor && this.sets.some(s => s[1].seen) && this.open !== 'pc'; if (seen !== this.watched) { this.watched = seen; this.tell('tv', 'watch', { yes: seen }) } if (this.tvMode === 'wall' && (this.ear = (this.ear ?? 0) - dt) <= 0) { this.ear = .5; this.loud() } }
   }
   fill(kind) {
-    this.open = kind; document.body.classList.add('covered', kind); this.box.hidden = false; if (kind === 'pc') { this.showPc(); if (this.app === 'web') this.browse() } else { this.tvMode = 'full'; if (this.watched) { this.watched = false; this.tell('tv', 'watch', { yes: false }) } this.tell('tv', 'fill', { yes: !!this.only }); this.showTv(); this.loud(); if (!this.state.tv.tabs.length) this.tell('tv', 'go', { url: this.home.tv }) } this.layout();
+    if (kind === 'pc' && this.kept) try { return this.goOn() } catch (e) { this.game.note('look around: ' + e); this.kept = null } this.box.classList.remove('away'); this.open = kind; document.body.classList.add('covered', kind); this.box.hidden = false; if (kind === 'pc') { this.showPc(); if (this.app === 'web') this.browse() } else { this.tvMode = 'full'; if (this.watched) { this.watched = false; this.tell('tv', 'watch', { yes: false }) } this.tell('tv', 'fill', { yes: !!this.only }); this.showTv(); this.loud(); if (!this.state.tv.tabs.length) this.tell('tv', 'go', { url: this.home.tv }) } this.layout();
   }
   /** Back to the room. The camera goes back from the screen to your eyes. */
-  leave(tv = 'small') {
-    const { you, game } = this, { open } = this; if (this.moving) { this.moving = null; return this.back() } if (!open) return; this.open = null; document.body.classList.remove('covered', 'pc', 'tv'); this.box.hidden = true; this.box.replaceChildren(); if (open === 'tv') this.setTv(tv); this.layout(); game.tell({ type: 'focus' }); this.back();
+  leave(tv = 'small') { try { this.goAway(tv) } catch (e) { this.game.note('leave: ' + e); this.out() } }
+  goAway(tv) {
+    const { game } = this, { open, looking, moving } = this; if (moving?.kind === 'tv' && this.kept) return this.sit(); if (moving || looking) { this.moving = null; this.see(null); this.stand(); this.empty(); return this.back() } if (!open) return; this.open = null; document.body.classList.remove('covered', 'pc', 'tv'); this.box.hidden = true; this.box.replaceChildren(); if (open === 'tv') this.setTv(tv); this.layout(); game.tell({ type: 'focus' }); if (this.kept) this.sit(); else this.back();
   }
   get you() { return this.game.you }
-  back() { const { game } = this, { you } = game; you.leaveScreen(); if (!you.walking) { game.now.eye.copy(game.camera.position); game.now.at.copy(game.camera.position).add(game.camera.getWorldDirection(new THREE.Vector3())) } else you.hold() }
+  back() { const { game } = this, { you } = game; you.leaveScreen(); if (!you.walking) { you.release(); game.now.eye.copy(game.camera.position); game.now.at.copy(game.camera.position).add(game.camera.getWorldDirection(new THREE.Vector3())) } else you.hold() }
   setTv(mode) { this.tvMode = mode; if (mode === 'off') { this.tell('tv', 'close'); this.state.tv = { tabs: [] }; this.watched = false; this.rest() } else this.tell('tv', 'fill', { yes: true }); this.loud() }
   /** On the wall it is less loud when you are far away. */
   loud() { const { you, here, floor } = this.game; let v = this.volume; if (this.tvMode === 'wall' && you.walking) v *= here === floor ? Math.max(0, ...this.sets.map(([work, room]) => Math.max(room.seen ? .12 : 0, Math.min(1, 1.3 - you.place(work).p.distanceTo(you.eye) / 11)))) : 0; v = Math.round(v * 50) / 50; if (v !== this.heard) { this.heard = v; this.tell('tv', 'volume', { value: v }) } }
+
+  // ---------- look around from the chair, and go on where you were ----------
+  /** F8 or the button. The window goes away, but everything in it is kept: the list, the page, and a word that you did not finish. */
+  look() {
+    const { crew } = this.game; if (this.open !== 'pc' || crew.busy || crew.maker.open) return false; try { this.keep(); this.sit(); this.game.tell({ type: 'focus' }) } catch (e) { this.game.note('look around: ' + e); this.out() } return true;
+  }
+  keep() {
+    const { box, you, input } = this, at = document.activeElement, focus = box.contains(at) ? at : null, typed = this.app === 'web' && input?.isConnected && (focus === input || input.value !== (this.state.pc.url ?? '')) ? input.value : null;
+    this.kept = { nodes: [...box.childNodes], input, focus, marked: focus?.selectionStart != null ? [focus.selectionStart, focus.selectionEnd] : null, typed, scroll: [...box.querySelectorAll('main, .history')].map(e => [e.className, e.scrollTop]), stood: you.walking };
+    this.open = null; document.body.classList.remove('covered', 'pc'); box.classList.add('away'); if (you.walking) { you.walking = false; this.game.setView('desk') }
+  }
+  /** The camera goes to your chair, and then the mouse turns your head. First you see the computer. */
+  sit() {
+    const { you, game: { camera, views } } = this; this.moving = null; you.leaveScreen(); you.keys.clear(); const to = this.works.pc.mesh.getWorldPosition(V).sub(W.set(...views.desk.eye));
+    this.see({ turn: Math.atan2(-to.x, -to.z), pitch: Math.atan2(to.y, Math.hypot(to.x, to.z)), way: 0, eye: camera.position.clone(), look: camera.quaternion.clone(), loose: false, locked: false, tip: 0 }); this.layout(); this.grab();
+  }
+  see(looking) { this.looking = looking; document.body.classList.toggle('looking', !!looking); if (!looking) document.body.classList.remove('hand') }
+  /** When the key came from a web page, the game gets the keyboard a moment later: so it asks twice. */
+  grab(again = true) { const l = this.looking, { you, game: { canvas } } = this, no = () => { if (again) setTimeout(() => { if (l && this.looking === l && !l.loose && !you.held) this.grab(false) }, 250) }; try { canvas.requestPointerLock()?.catch?.(no) } catch { no() } }
+  /** The browser takes the first Escape to give the mouse back. Here it leaves the computer, as always. When another window takes the mouse, you only get it back. */
+  locked() {
+    const l = this.looking, { you } = this; if (!l) { if (you.held && (this.open || this.moving)) you.release(); return } if (you.held) { l.locked = true; l.loose = false; return } if (performance.now() - (you.gave ?? -1e9) < 500) { l.loose = true; return }
+    setTimeout(() => { if (this.looking !== l || you.held || l.loose) return; if (document.hasFocus()) this.leave(); else l.loose = true }, 120);
+  }
+  head(dt) { const l = this.looking, { camera, views } = this.game; l.way = Math.min(1, l.way + dt * 1.6); l.tip = Math.max(0, l.tip - dt); const k = l.way * l.way * (3 - 2 * l.way); Q.setFromEuler(TURN.set(l.pitch, l.turn, 0)); camera.up.set(0, 1, 0); camera.position.lerpVectors(l.eye, V.set(...views.desk.eye), k); camera.quaternion.slerpQuaternions(l.look, Q, k) }
+  /** When the browser did not give the mouse to the game, moving it over the room turns your head too. */
+  turn(dx, dy, target) { const l = this.looking, { you, game: { canvas } } = this; if (you.held || !l.locked && !l.loose && target === canvas) { l.turn -= dx * .0021; l.pitch = Math.max(-1.2, Math.min(1.2, l.pitch - dy * .0021)) } if (!you.held) document.body.classList.toggle('hand', target === canvas && !!this.aim()) }
+  /** The screen under the mouse pointer, or about in the middle of what you see: the computer, the television or null. */
+  aim() {
+    const { you, works, game: { camera, floor } } = this, all = [{ kind: 'pc', work: works.pc }, ...this.sets.filter(s => s[1] === floor.boss).map(s => ({ kind: 'tv', work: s[0] }))]; RAY.setFromCamera(you.held ? CENTER : you.mouse, camera); let best = null, far = 99; for (const s of all) { const hit = RAY.intersectObject(s.work.mesh)[0]; if (hit && hit.distance < far) { best = s; far = hit.distance } } if (best || !you.held) return best;
+    const way = camera.getWorldDirection(V); let near = .97; for (const s of all) { const n = s.work.mesh.getWorldPosition(W).sub(camera.position).normalize().dot(way); if (n > near) { best = s; near = n } } return best;
+  }
+  click() { const on = this.aim(); if (on) this.use(on.kind, on.work); else { this.looking.loose = false; this.grab() } }
+  /** Keys while you look around. true: nobody else gets this key. Escape is in you.js, before everything else. */
+  press(e) {
+    const { code } = e, l = this.looking, { you, game: { crew } } = this; if (code === 'F8') { if (!l && this.open !== 'pc') return false; if (!e.repeat) this.toggle(); return true }
+    if (!l || crew.maker.open || e.target.closest?.('input, textarea') || /^Digit/.test(code)) return false; if (e.repeat) return true;
+    if (code === 'Tab') { document.activeElement?.blur?.(); if (you.held) you.release(); else { l.loose = false; this.grab() } } else if (/^(Key[WASDE]|Space|Arrow\w+)$/.test(code)) l.tip = 2.5; return true;
+  }
+  /** Also called by the program, when you press F8 in a web page. A key that is held down counts once. */
+  toggle() { const now = performance.now(), again = now - (this.pressed ?? -1e9) < 300; this.pressed = now; if (!again) this.looking ? this.use('pc') : this.look() }
+  hint() { const l = this.looking, on = this.aim()?.kind; if (!document.getElementById('card').hidden) return ''; if (l.tip) return T('Sandalyede oturuyorsun · Kalkmak için Escape'); return [...(on === 'tv' ? [T('Tıkla · Televizyonu izle')] : []), on === 'pc' ? T('Tıkla ya da F8 · Bilgisayara dön') : T('F8 · Bilgisayara dön'), ...(l.loose ? [T('Tab · Etrafa bak')] : [])].join(' · ') }
+  /** You stand again where you stood before you looked around. */
+  stand() { if (this.kept?.stood) { this.you.walking = true; this.game.setView('walk') } this.kept = null }
+  empty() { this.box.hidden = true; this.box.classList.remove('away'); this.box.replaceChildren() }
+  /** The same window again. Only what is new since then is drawn. */
+  goOn() {
+    const { box, kept } = this, { input, focus, marked, typed } = kept; this.stand(); this.open = 'pc'; document.body.classList.add('covered', 'pc'); box.replaceChildren(...kept.nodes); box.hidden = false; box.classList.remove('away'); this.input = input; this.clock(); if (this.app === 'agents') this.showAgents(); else this.browse(); this.layout();
+    if (typed !== null && this.input?.isConnected) this.input.value = typed; const field = focus && focus === input ? this.input : focus; if (field?.isConnected) { field.focus(); if (marked) field.setSelectionRange(...marked) } for (const [name, top] of kept.scroll) { const e = [...box.querySelectorAll('main, .history')].find(e => e.className === name); if (e) e.scrollTop = top } this.tell('pc', 'resume');
+  }
+  /** The way out that always works: nothing is open, and you are in the room. */
+  out() { Object.assign(this, { open: null, moving: null, kept: null }); this.see(null); document.body.classList.remove('covered', 'pc', 'tv', 'side'); this.empty(); if (this.tvMode === 'full') this.tvMode = 'small'; this.you.leaveScreen(); this.you.release(); this.layout(); this.game.tell({ type: 'focus' }) }
 
   // ---------- somebody comes to you ----------
   /** A big television makes room for the person. After your answer it is big again. The computer shows the card at its side. */
@@ -96,7 +151,7 @@ export class Gadgets {
   // ---------- the computer ----------
   showPc() {
     const app = (name, text) => { const b = button(text, () => { this.panel = false; this.app = name; this.showPc(); if (name === 'web') this.browse(); this.layout() }); b.setAttribute('aria-pressed', this.app === name); return b }; this.time = el('time'); this.main = el('main');
-    this.box.replaceChildren(this.main, el('div', { className: 'task' }, app('agents', T('Ajanlar')), app('web', T('Tarayıcı')), button(T('Emir ver'), () => { this.leave(); this.game.crew.openOrder() }), button(T('Televizyon'), () => { this.leave(); this.use('tv') }), this.time, button(T('Bilgisayardan kalk'), () => this.leave(), { className: 'red' }))); this.clock(); if (this.app === 'agents') this.showAgents(); else this.showBrowser();
+    this.box.replaceChildren(this.main, el('div', { className: 'task' }, app('agents', T('Ajanlar')), app('web', T('Tarayıcı')), button(T('Emir ver'), () => { this.leave(); this.game.crew.openOrder() }), button(T('Televizyon'), () => { this.leave(); this.use('tv') }), button(T('Etrafa bak'), () => this.look(), { title: 'F8', onmousedown: e => e.preventDefault() }), this.time, button(T('Bilgisayardan kalk'), () => this.leave(), { className: 'red' }))); this.clock(); if (this.app === 'agents') this.showAgents(); else this.showBrowser();
   }
   clock() { if (this.time) this.time.textContent = new Date().toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' }) }
   showAgents() {

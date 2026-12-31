@@ -15,10 +15,11 @@ sealed class Web : IDisposable
     readonly string folder, historyFile, tabsFile;
     readonly bool test;
     readonly Action<object> tell;
+    readonly Action lookAround;
 
-    public Web(Form window, string folder, bool test, Action<object> tell)
+    public Web(Form window, string folder, bool test, Action<object> tell, Action lookAround)
     {
-        (this.window, this.folder, this.test, this.tell) = (window, folder, test, tell);
+        (this.window, this.folder, this.test, this.tell, this.lookAround) = (window, folder, test, tell, lookAround);
         (historyFile, tabsFile) = (Path.Combine(folder, "history.jsonl"), Path.Combine(folder, "tabs.json"));
         keeping.Tick += async (_, _) => await KeepSignInsAsync();
     }
@@ -49,7 +50,7 @@ sealed class Web : IDisposable
         public Rectangle Place;
         public string Mode = "hidden"; // front, behind (it plays, and the game shows its pictures), hidden
         public double Volume = 1;
-        public bool Watched, Filled;
+        public bool Watched, Filled, Typing; // Typing: you pressed F8 in this page, so it gets the keyboard back
     }
 
     Screen On(JsonElement m) => screens.TryGetValue(m.GetProperty("on").GetString()!, out var s) ? s : screens[m.GetProperty("on").GetString()!] = new(m.GetProperty("on").GetString()!);
@@ -83,6 +84,7 @@ sealed class Web : IDisposable
             case "volume": s.Volume = Math.Clamp(m.GetProperty("value").GetDouble(), 0, 1); if (s.Now is { } loud) await SoundAsync(s, loud); break;
             case "fill": await FillAsync(s, m.GetProperty("yes").GetBoolean()); break;
             case "watch": await WatchAsync(s, m.GetProperty("yes").GetBoolean()); break;
+            case "resume": if (s.Typing && !test) s.Now?.View.Focus(); s.Typing = false; break;
             case "close": Close(s); break;
         }
     }
@@ -135,6 +137,7 @@ sealed class Web : IDisposable
         // A test window lies outside the desktop, so Windows says that nobody sees it.
         environment ??= CoreWebView2Environment.CreateAsync(null, Path.Combine(folder, "profile"), new CoreWebView2EnvironmentOptions(test ? "--disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion --mute-audio" : ""));
         window.Controls.Add(view);
+        view.KeyDown += (_, e) => { if (e.KeyData == Keys.F8) { e.Handled = s.Typing = true; lookAround(); } }; // the only key that the game takes from a page
         await view.EnsureCoreWebView2Async(await environment);
         if (view.IsDisposed) return;
         var core = view.CoreWebView2;
