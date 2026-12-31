@@ -1,5 +1,6 @@
 // Out of the window: who jumps at the glass faster than 9 m/s breaks it, and flies over the town. The rooms are not changed:
 // only the picture of one glass goes away, and it comes back later. Everything here is drawn only while you fly.
+// In the air you never stand still, and every window of a room that is open to you is a way in.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH } from './build.js';
@@ -7,16 +8,20 @@ import { canvasOf } from './materials.js';
 import { random, setSeed } from './parts.js';
 import { flat, shard } from './shade.js';
 import { PITCH, WIDE } from './shared.js';
-import { push } from './walk.js';
+import { freeNear, push } from './walk.js';
 import { T } from './words.js';
 
 export const FAST = 9; // metres in a second: at this speed the glass still holds
-const BAR = 2.42, CALM = 16, QUICK = 42, WIDTH = .5, STREET = -62, TOP = 130, EDGE = 300, END = 340, ROOF = 27.4, NEAR = 50; // the bar over the big glass, two speeds, your size, the lowest and the highest place, the end of the town, our roof, and how far the rooms are drawn
-const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), A = v3(), B = v3(), C = v3(), L = v3(), W = v3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), ONE = v3(1, 1, 1), limit = (v, a, b) => Math.max(a, Math.min(b, v));
+export const SLOW = 7, STEADY = 14, SWIFT = 24, QUICK = 42; // how fast you fly: with S, without keys, with W, and with Shift
+const BAR = 2.42, WIDTH = .5, STREET = -62, TOP = 130, EDGE = 300, END = 340, ROOF = 27.4, NEAR = 50; // the bar over the big glass, your size, the lowest and the highest place, the end of the town, our roof, and how far the rooms are drawn
+const LOW = -.42, HI = 3.42, NORTH = -8.08, SOUTH = 8.98, STILL = .15; // our floor from outside: its lowest and highest line and its two fronts, and how long you remember a wall that you touched
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), RISE = v3(0, 1), A = v3(), B = v3(), C = v3(), L = v3(), W = v3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), ONE = v3(1, 1, 1), limit = (v, a, b) => Math.max(a, Math.min(b, v));
 const LIE = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3(-1), v3(0, 0, -1), v3(0, -1))); // the body lies in the air: the head goes first, and the front looks down
 
 export class Flight {
-  constructor(game) { Object.assign(this, { game, on: false, phase: '', P: v3(), v: v3(), hole: null, tip: 0, time: 0, group: new THREE.Group(), away: false, ready: 0, nth: 0, warming: 0, rest: 1.5, late: new THREE.Quaternion(), broken: 0 }); this.group.visible = false; game.scene.add(this.group) }
+  constructor(game) { Object.assign(this, { game, on: false, phase: '', P: v3(), v: v3(), way: null, H: v3(0, 0, 1), wish: v3(0, 0, 1), pace: STEADY, walls: [], led: null, holes: [], gaps: [], solids: [], tip: 0, time: 0, tilt: 0, group: new THREE.Group(), away: false, ready: 0, nth: 0, warming: 0, rest: 1.5, late: new THREE.Quaternion(), broken: 0 }); this.group.visible = false; game.scene.add(this.group) }
+  /** The window that broke last. */
+  get hole() { return this.holes.at(-1) ?? null }
   /** Only in your own building, and only while no other person can see you. */
   can() { const { here, floor, online, decor, you } = this.game; return here === floor && online.state === 'off' && !decor.on && !you.arm }
 
@@ -30,21 +35,44 @@ export class Flight {
       this.start(room, pane, hole, spot); return true;
     } return false;
   }
-  start(room, pane, hole, spot) {
-    const { game } = this, { you, crew, sound } = game, b = you.body, { staff } = crew; this.prepare(); this.warmed(); const back = A.copy(spot).applyMatrix4(pane.back).setZ(1.3).applyMatrix4(pane.m); this.inside = { x: back.x, z: back.z, turn: you.turn, pitch: you.pitch }; this.P.copy(you.eye); this.v.set(b.vx, Math.max(0, b.vy) * .5 + .6, b.vz);
-    if (this.hole?.pane !== pane || this.hole.a !== hole.a) { this.mend(); this.hole = { ...hole, room, pane }; this.open(); this.shatter(); sound.play('window', spot.clone().setY(1.3)); this.broken++ }
-    Object.assign(this, { on: true, phase: 'out', time: 0, tip: 0, tilt: 0 }); if (game.floor.rooms !== this.built) this.build(); this.group.visible = true; b.at.set(back.x, 0, back.z); push(b.at); Object.assign(b, { vx: 0, vz: 0, y: 0, vy: 0, hops: 0 }); Object.assign(this.inside, { x: b.at.x, z: b.at.z }); game.tea.leave(); you.dip = 0; you.low = false; this.late.copy(game.camera.quaternion);
+  start(room, pane, part, spot) {
+    const { game } = this, { you, crew } = game, b = you.body, { staff } = crew; this.prepare(); this.warmed(); const back = spot.clone().applyMatrix4(pane.back).setZ(1.3).applyMatrix4(pane.m); this.P.copy(you.eye); this.v.set(b.vx, Math.max(0, b.vy) * .5 + .6, b.vz); this.crack(room, pane, part, spot);
+    Object.assign(this, { on: true, phase: 'out', way: { room, pane, ...part }, walls: [], led: null, time: 0, tip: 0, tilt: 0 }); if (game.floor.rooms !== this.built) this.build(); this.fit(); this.group.visible = true; b.at.set(back.x, 0, back.z); push(b.at); Object.assign(b, { vx: 0, vz: 0, y: 0, vy: 0, hops: 0 }); this.inside = { x: b.at.x, z: b.at.z, turn: you.turn, pitch: you.pitch }; game.tea.leave(); you.dip = 0; you.low = false; this.late.copy(game.camera.quaternion);
     if (staff.talking) { const p = staff.talking; p.state = 'come'; p.again = 0; p.talking = false; staff.talking = null; staff.card(null) } // the talk goes on when you are back
   }
-  /** Takes the picture of the glass away and puts the rest around the hole. */
-  open() {
-    const { hole } = this, { room, pane, a, b, lo, hi } = hole, { length, m, low } = pane, half = length / 2, y0 = low + .02, y1 = HIGH - .02, add = (g, material) => { g.applyMatrix4(m); const o = new THREE.Mesh(g, material); o.renderOrder = material.userData.order; o.userData.space = room.space; o.matrixAutoUpdate = false; hole.group.add(o); return o }; hole.group = new THREE.Group(); room.world.add(hole.group);
-    const corners = [[-half, y0], [half, y0], [half, y1], [-half, y1]].map(([x, y]) => v3(x, y, 0).applyMatrix4(m)); for (const o of room.world.children) { if (o.name !== 'glass' || !o.isMesh) continue; const p = o.geometry.attributes.position, found = []; for (let i = 0; i < p.count; i++) if (corners.some(c => Math.abs(c.x - p.getX(i)) + Math.abs(c.y - p.getY(i)) + Math.abs(c.z - p.getZ(i)) < .01)) found.push(i); if (found.length !== 4) continue; hole.old = { p, points: found.map(i => [i, p.getX(i), p.getY(i), p.getZ(i)]) }; for (const i of found) p.setXYZ(i, ...corners[0].toArray()); p.needsUpdate = true; break }
-    if (!hole.old) return; const sheet = (x0, x1, q0, q1) => x1 - x0 > .02 && q1 - q0 > .02 ? new THREE.PlaneGeometry(x1 - x0, q1 - q0).translate((x0 + x1) / 2, (q0 + q1) / 2, 0) : null; add(mergeGeometries([sheet(-half, a, y0, y1), sheet(b, half, y0, y1), sheet(a, b, hi, y1)].filter(Boolean)), this.game.materials.glass.material); add(jagged(a + .03, b - .03, lo, hi - .03), this.look);
+  /** One part of a window breaks. The pieces fly the way you fly. When it is open already, you only go through. */
+  crack(room, pane, part, spot) {
+    let hole = this.holes.find(h => h.pane === pane); if (hole) this.holes.splice(this.holes.indexOf(hole), 1); else hole = { room, pane, gone: [], wait: 5 }; this.holes.push(hole); Object.assign(hole, { a: part.a, b: part.b, lo: part.lo, hi: part.hi }); if (hole.gone.includes(part.i)) return;
+    hole.gone.push(part.i); this.open(hole); this.shatter(); this.game.sound.play('window', spot.clone().setY(1.3)); this.broken++;
   }
-  mend() { const { hole } = this; if (!hole) return; this.hole = null; for (const o of hole.group.children) o.geometry.dispose(); hole.group.removeFromParent(); if (hole.old && this.game.floor.rooms.includes(hole.room)) { for (const [i, ...at] of hole.old.points) hole.old.p.setXYZ(i, ...at); hole.old.p.needsUpdate = true } }
-  /** The office was built again while you were out: the new room gets the same hole. */
-  again() { const { hole } = this, { floor } = this.game; if (!hole || floor.rooms.includes(hole.room)) return; this.mend(); for (const room of floor.rooms) for (const pane of room.panes ?? []) if (pane.length === hole.pane.length && pane.m.elements.every((v, i) => Math.abs(v - hole.pane.m.elements[i]) < .01)) { pane.back ??= pane.m.clone().invert(); this.hole = { a: hole.a, b: hole.b, lo: hole.lo, hi: hole.hi, wait: hole.wait, room, pane }; return this.open() } }
+  /** Takes the picture of the glass away and puts the rest around the holes. */
+  open(hole) {
+    const { room, pane, gone } = hole, { length, m, low, parts } = pane, half = length / 2, y0 = low + .02, y1 = HIGH - .02, add = (g, material) => { g.applyMatrix4(m); const o = new THREE.Mesh(g, material); o.renderOrder = material.userData.order; o.userData.space = room.space; o.matrixAutoUpdate = false; hole.group.add(o); return o }; if (!hole.group) { hole.group = new THREE.Group(); hole.sharp = new Set(); room.world.add(hole.group) }
+    if (!hole.old) { const corners = [[-half, y0], [half, y0], [half, y1], [-half, y1]].map(([x, y]) => v3(x, y, 0).applyMatrix4(m)); for (const o of room.world.children) { if (o.name !== 'glass' || !o.isMesh) continue; const p = o.geometry.attributes.position, found = []; for (let i = 0; i < p.count; i++) if (corners.some(c => Math.abs(c.x - p.getX(i)) + Math.abs(c.y - p.getY(i)) + Math.abs(c.z - p.getZ(i)) < .01)) found.push(i); if (found.length !== 4) continue; hole.old = { p, points: found.map(i => [i, p.getX(i), p.getY(i), p.getZ(i)]) }; for (const i of found) p.setXYZ(i, ...corners[0].toArray()); p.needsUpdate = true; break } }
+    if (!hole.old) return; if (hole.sheet) { hole.sheet.geometry.dispose(); hole.sheet.removeFromParent() } const sheet = (x0, x1, q0, q1) => new THREE.PlaneGeometry(x1 - x0, q1 - q0).translate((x0 + x1) / 2, (q0 + q1) / 2, 0);
+    hole.sheet = add(mergeGeometries(Array.from({ length: parts }, (_, i) => { const { a, b, hi } = opening(pane, i); return sheet(a, b, gone.includes(i) ? hi : y0, y1) })), this.game.materials.glass.material); for (const i of gone) if (!hole.sharp.has(i)) { hole.sharp.add(i); const { a, b, lo, hi } = opening(pane, i); add(jagged(a + .03, b - .03, lo, hi - .03), this.look) }
+  }
+  /** The glass is new, the same as before. */
+  mend(hole) { const i = this.holes.indexOf(hole); if (i < 0) return; this.holes.splice(i, 1); for (const o of hole.group.children) o.geometry.dispose(); hole.group.removeFromParent(); if (hole.old && this.game.floor.rooms.includes(hole.room)) { for (const [i, ...at] of hole.old.points) hole.old.p.setXYZ(i, ...at); hole.old.p.needsUpdate = true } }
+  /** An office was built again while a window of it was open: the new room gets the same holes. */
+  again() {
+    const { floor } = this.game; for (const hole of [...this.holes]) { if (floor.rooms.includes(hole.room)) continue; const at = this.holes.indexOf(hole); this.mend(hole);
+      for (const room of floor.rooms) for (const pane of room.panes ?? []) if (pane.length === hole.pane.length && pane.m.elements.every((v, i) => Math.abs(v - hole.pane.m.elements[i]) < .01)) { pane.back ??= pane.m.clone().invert(); const { a, b, lo, hi, wait, gone } = hole, next = { a, b, lo, hi, wait, gone, room, pane }; this.holes.splice(at, 0, next); this.open(next) } }
+  }
+  /** Are you so near to this window that it must stay open? */
+  beside({ pane }) { const { you } = this.game, p = v3(you.at.x, 0, you.at.z).applyMatrix4(pane.back); return Math.abs(p.z) < 2.2 && Math.abs(p.x) < pane.length / 2 + .8 }
+  /**
+   * Where no office is, a wall with windows closes our floor, and it is solid. It is open only at a broken window behind it: that is your way out and in.
+   * `build` makes the rest of the building. When it made a new one, the walls are made again too.
+   */
+  fit() {
+    const { game: { floor, city }, group } = this; if (this.fitted !== this.own) {
+      this.fitted = this.own; this.solids = this.boxes; for (const { mesh } of this.gaps) { mesh.geometry.dispose(); mesh.removeFromParent() } const columns = floor.edges.split(',').map(Number), y = (HI + LOW) / 2, h = HI - LOW, material = city.kinds[3], full = (c, south) => south && c === 0 || [...floor.offices.values()].some(({ box: { min, max } }) => (min.z > WIDE / 2) === south && Math.abs((min.x + max.x) / 2 - c * PITCH) < 1); this.gaps = [];
+      for (const c of columns) for (const south of [true, false]) { if (full(c, south)) continue; const x = c * PITCH, a = south ? WIDE + .2 : NORTH - .15, b = south ? SOUTH + .15 : -.2, walls = [city.piece(PITCH, h, .3, x, y, south ? SOUTH : NORTH, 3, '#ffffff')];
+        for (const [yes, e] of [[c === columns[0], x - PITCH / 2 + .15], [c === columns.at(-1), x + PITCH / 2 - .15]]) if (yes) walls.push(city.piece(.3, h, b - a - .3, e, y, (a + b) / 2 + (south ? -.15 : .15), 3, '#ffffff')); const mesh = new THREE.Mesh(mergeGeometries(walls), material); mesh.renderOrder = material.userData.order; mesh.frustumCulled = false; group.add(mesh); this.gaps.push({ mesh, box: [x - PITCH / 2, x + PITCH / 2, LOW, HI, a, b] }) }
+    }
+    const ways = this.holes.map(({ a, b, pane }) => v3((a + b) / 2, 1.5, -1).applyMatrix4(pane.m)); for (const g of this.gaps) { const [x0, x1, , , z0, z1] = g.box; g.shut = !ways.some(p => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1); g.mesh.visible = g.shut && !this.away } this.boxes = [...this.solids, ...this.gaps.filter(g => g.shut).map(g => g.box)];
+  }
   shatter() { const { hole, v, fall } = this, { a, b, lo, hi, pane } = hole, way = v.clone().normalize(); fall.list = Array.from({ length: fall.instanceMatrix.count }, (_, i) => ({ at: v3(some(a, b), some(lo, hi), some(-.03, .03)).applyMatrix4(pane.m), v: v3().copy(way).multiplyScalar(i % 6 ? some(2, 10) : some(-2.5, -.4)).add(v3(some(-1.6, 1.6), some(-.6, 2.4), some(-1.6, 1.6))), axis: v3(some(-1, 1), some(-1, 1), some(-1, 1)).normalize(), turn: some(0, 6), spin: some(-11, 11), size: some(.3, 1.15), back: pane.back })); fall.age = 0; fall.count = fall.list.length; fall.visible = true }
   pieces(dt) {
     const { fall } = this; if (!fall?.visible) return; fall.age += dt; if (!fall.list) { if (fall.age > .5) fall.visible = this.warm.visible = false; return } if (fall.age > 6) { fall.visible = false; return } const small = limit((6 - fall.age) / 1.2, .001, 1);
@@ -53,52 +81,92 @@ export class Flight {
 
   // ---------- flying ----------
   step(dt) {
-    const { game, P, v } = this, { you } = game, { keys } = you, on = (...k) => k.some(x => keys.has(x)) ? 1 : 0; if (game.here !== game.floor || game.online.state !== 'off') return this.home(); this.time += dt; this.tip = Math.max(0, this.tip - dt);
-    if (this.phase !== 'free') this.through(dt); else {
-      const f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), u = on('Space') - on('ControlLeft', 'ControlRight'), c = Math.cos(you.pitch), fast = on('ShiftLeft', 'ShiftRight') ? QUICK : CALM; W.set(-Math.sin(you.turn) * c * f + Math.cos(you.turn) * r * .8, Math.sin(you.pitch) * f + u * .8, -Math.cos(you.turn) * c * f - Math.sin(you.turn) * r * .8); if (W.length() > 1) W.normalize(); v.lerp(W.multiplyScalar(fast), 1 - Math.exp(-dt * 2.2));
-      const far = Math.hypot(P.x, P.z); if (far > EDGE) { const k = (far - EDGE) / (END - EDGE), out = (v.x * P.x + v.z * P.z) / far; if (out > 0) { v.x -= P.x / far * out * k; v.z -= P.z / far * out * k } } const n = Math.max(1, Math.ceil(v.length() * dt / .3)); for (let i = 0; i < n; i++) { P.addScaledVector(v, dt / n); this.collide(); if (this.door()) break }
-    }
-    const speed = v.length(), side = v.x * Math.cos(you.turn) - v.z * Math.sin(you.turn); this.tilt += (limit(-side * .006, -.16, .16) - this.tilt) * (1 - Math.exp(-dt * 4)); you.roll = this.tilt; you.speed = speed; game.goal.fov = 66 + limit((speed - CALM) / (QUICK - CALM), 0, 1) * 10; you.eye.copy(P); if (this.phase === 'free' && speed < 3) you.eye.y += Math.sin(this.time * 1.5) * .05 * (1 - speed / 3);
+    const { game, P, v } = this, { you } = game; if (game.here !== game.floor || game.online.state !== 'off') return this.home(); dt = Math.min(dt, .05); this.time += dt; this.tip = Math.max(0, this.tip - dt);
+    if (!this.still) { if (this.phase === 'free') { this.steer(dt); this.move(dt) } else { this.through(dt); if (!this.on) return } } // `still` is only for the pictures of the tests
+    const speed = v.length(), side = v.x * Math.cos(you.turn) - v.z * Math.sin(you.turn); this.tilt += (limit(-side * .006, -.16, .16) - this.tilt) * (1 - Math.exp(-dt * 4)); you.roll = this.tilt; you.speed = speed; game.goal.fov = 66 + limit((speed - STEADY) / (QUICK - STEADY), 0, 1) * 10; you.eye.copy(P);
   }
-  /** The way through the hole, out or in: you stay between the bars. */
-  through(dt) {
-    const { P, v, hole } = this, { pane, a, b, lo, hi } = hole, out = this.phase === 'out'; L.copy(P).applyMatrix4(pane.back); W.copy(v).add(P).applyMatrix4(pane.back).sub(L); W.z = out ? Math.min(-6, W.z) : limit(W.z, 3, 6); L.addScaledVector(W, dt); const k = 1 - Math.exp(-dt * 24); L.x += (limit(L.x, a + .3, b - .3) - L.x) * k; L.y += (limit(L.y, lo + .3, hi - .25) - L.y) * k; P.copy(L).applyMatrix4(pane.m); v.copy(W).add(L).applyMatrix4(pane.m).sub(P);
-    if (out && L.z < -1) this.phase = 'free'; else if (!out && L.z > .75) this.land();
+  /** Nobody steers: a card or a list is open, the mouse is free, or you use another program. */
+  get idle() { const { you, testing } = this.game; return !you.free || !testing && (!document.hasFocus() || !you.held && !you.mouse.down && !you.keys.size) }
+  /** Which way do you want to go, and how fast? You always fly where you look. A, D, Space and Ctrl only bend the way, so you never stop. */
+  steer(dt) {
+    const { P, H, wish, idle } = this, { you } = this.game, on = (...k) => k.some(x => you.keys.has(x)) ? 1 : 0, f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), far = Math.hypot(P.x, P.z), k = limit((far - EDGE) / (END - EDGE), 0, 1); let r = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), u = on('Space') - on('ControlLeft', 'ControlRight'), goal = f < 0 ? SLOW : on('ShiftLeft', 'ShiftRight') ? QUICK : f > 0 ? SWIFT : STEADY;
+    if (idle) { goal = SLOW; r = u = 0; you.turn += dt * .3; you.pitch *= Math.exp(-dt) } // a slow circle
+    if (k > 0) { goal = Math.min(goal, QUICK + (STEADY - QUICK) * k); const s = Math.sin(you.turn), c = Math.cos(you.turn); if ((-s * P.x - c * P.z) / far > -.3) you.turn += (s * P.z - c * P.x <= 0 ? 1 : -1) * dt * (.6 + 2.4 * k) } // the end of the town turns your head
+    const s = Math.sin(you.turn), c = Math.cos(you.turn), flat = Math.cos(you.pitch); wish.set(-s * flat + c * r * .7, Math.sin(you.pitch) + u * .7, -c * flat - s * r * .7); const low = P.y - STREET - 1.6, high = TOP - P.y; if (wish.y < 0 && low < 12) wish.y *= Math.max(0, low / 12); if (wish.y > 0 && high < 20) wish.y *= Math.max(0, high / 20); wish.normalize(); // over the street and under the highest place the way gets flat
+    this.walls = this.walls.filter(w => (w.t -= dt) > 0); W.copy(wish); this.along(W, dt); const angle = H.angleTo(W); if (angle > 1e-4) { L.crossVectors(H, W); if (L.lengthSq() < 1e-6) L.copy(Math.abs(H.y) < .9 ? RISE : B.set(1, 0, 0)); H.applyAxisAngle(L.normalize(), angle * (1 - Math.exp(-dt * 4))).normalize() } this.pace = Math.max(SLOW, this.pace + (goal - this.pace) * (1 - Math.exp(-dt * 1.8)));
   }
-  /** At the hole, on the way in. */
-  door() { const { hole, P, v } = this; if (!hole) return false; const { pane, a, b, lo, hi } = hole; L.copy(P).applyMatrix4(pane.back); if (L.z < -1.05 || L.z > .3 || L.x < a - .1 || L.x > b + .1 || L.y < lo - .1 || L.y > hi + .1) return false; W.copy(v).add(P).applyMatrix4(pane.back).sub(L); const push = this.pushed ?? 0; if (Math.max(W.z, push) < .4) return false; this.phase = 'in'; return true }
-  /** Nothing goes into a building, into the ground or out of the town. You slide along the walls. */
-  collide() {
-    const { P, v } = this; this.pushed = 0; if (P.y < STREET + 1.6) { P.y = STREET + 1.6; v.y = Math.max(0, v.y) } if (P.y > TOP) { P.y = TOP; v.y = Math.min(0, v.y) } const far = Math.hypot(P.x, P.z); if (far > END) { P.x *= END / far; P.z *= END / far }
-    for (const list of [this.game.city.boxes, this.town.boxes, this.boxes]) for (const [x0, x1, y0, y1, z0, z1] of list) { if (P.x < x0 - WIDTH || P.x > x1 + WIDTH || P.z < z0 - WIDTH || P.z > z1 + WIDTH || P.y < y0 - WIDTH || P.y > y1 + WIDTH) continue; this.pushed = Math.max(this.pushed, v.length()); const ways = [P.x - x0 + WIDTH, x1 + WIDTH - P.x, P.y - y0 + WIDTH, y1 + WIDTH - P.y, P.z - z0 + WIDTH, z1 + WIDTH - P.z], i = ways.indexOf(Math.min(...ways)), axis = 'xyz'[i >> 1], s = i & 1 ? 1 : -1; P[axis] += ways[i] * s; if (v[axis] * s < 0) v[axis] = 0 }
+  /** Takes the part away that goes into the walls that you touch. When almost nothing is left, it leads you: up a wall, on over the ground, or out of a corner. */
+  along(way, dt = 0) {
+    const { walls } = this, slide = (to, list = walls) => { for (let i = 0; i < 3; i++) for (const { n } of list) { const d = to.dot(n); if (d < 0) to.addScaledVector(n, -d) } return list.every(({ n }) => to.dot(n) > -.02) ? to.length() : 0 };
+    if (this.led) { this.led.t -= dt; if (this.led.t > 0 && (!dt || slide(C.copy(way), this.led.walls) < .35) && slide(C.copy(this.led.to)) > .9) return way.copy(this.led.to); if (dt) this.led = null } if (!walls.length) return way; if (slide(C.copy(way)) > .25) return way.copy(C).normalize();
+    const { turn } = this.game.you, ahead = v3(-Math.sin(turn), 0, -Math.cos(turn)), out = walls.reduce((sum, { n }) => sum.add(n), v3()), right = v3(Math.cos(turn), 0, -Math.sin(turn)), level = walls.every(({ n }) => Math.abs(n.y) > .5), list = [...(level ? [ahead] : walls.some(w => w.edge) ? [right, right.clone().negate()] : []), v3(0, 1), right, right.clone().negate(), out, v3(0, -1), ahead.clone().negate()];
+    for (const to of list) if (to.length() > .1 && slide(C.copy(to.normalize())) > .3) { this.led = { to: C.clone().normalize(), t: to === out ? 1 : .3, walls: walls.map(w => ({ n: w.n })) }; return way.copy(this.led.to) } return way.copy(out.lengthSq() > .01 ? out : RISE).normalize();
+  }
+  /** Small steps, so nothing is thin enough to fly through. A wall turns your way and takes some speed, but never all of it. */
+  move(dt) {
+    const { P, H, v } = this, far = this.pace * dt, n = Math.max(1, Math.ceil(far / .3)), from = v3(), old = v3();
+    for (let i = 0; i < n; i++) { from.copy(P); P.addScaledVector(H, far / n); if (this.gate()) return; if (this.collide(from)) { old.copy(H); this.along(H).normalize(); this.pace = Math.max(SLOW, this.pace * limit(old.dot(H) + .1, .3, 1)) } } v.copy(H).multiplyScalar(this.pace);
+  }
+  /** Nothing goes into a building, into the ground or out of the town. Returns true when something was in the way. `from` is a place that was free. */
+  collide(from = this.P.clone()) {
+    const { P } = this; let hit = false, any = true; const touch = (x, y, z, edge) => { hit = any = true; const w = this.walls.find(({ n }) => n.x * x + n.y * y + n.z * z > .999); if (w) w.t = STILL; else this.walls.push({ n: v3(x, y, z), t: STILL, edge }) };
+    for (let turn = 0; any && turn < 5; turn++) { any = false; if (P.y < STREET + 1.6) { P.y = STREET + 1.6; touch(0, 1, 0) } if (P.y > TOP) { P.y = TOP; touch(0, -1, 0) } const far = Math.hypot(P.x, P.z); if (far > END + 1e-6) { P.x *= END / far; P.z *= END / far; touch(-P.x / END, 0, -P.z / END, true) }
+      for (const list of [this.game.city.boxes, this.town.boxes, this.boxes]) for (const [x0, x1, y0, y1, z0, z1] of list) { const e = WIDTH - 1e-6; if (P.x <= x0 - e || P.x >= x1 + e || P.z <= z0 - e || P.z >= z1 + e || P.y <= y0 - e || P.y >= y1 + e) continue; const ways = [P.x - x0 + WIDTH, x1 + WIDTH - P.x, P.y - y0 + WIDTH, y1 + WIDTH - P.y, P.z - z0 + WIDTH, z1 + WIDTH - P.z], i = ways.indexOf(Math.min(...ways)), axis = i >> 1, s = i & 1 ? 1 : -1; P['xyz'[axis]] += ways[i] * s; touch(axis === 0 ? s : 0, axis === 1 ? s : 0, axis === 2 ? s : 0) } }
+    if (any) { P.copy(from); while (P.y < TOP && this.solid(P, WIDTH - .01)) P.y += .5 } return hit; // too narrow: back to the place before. When a new wall stands there now, you come out at the top
   }
   /** Is this place in a wall? For the tests. */
   solid(p, r = 0) { return p.y < STREET + r || [this.game.city.boxes, this.town.boxes, this.boxes].some(list => list.some(([x0, x1, y0, y1, z0, z1]) => p.x > x0 - r && p.x < x1 + r && p.y > y0 - r && p.y < y1 + r && p.z > z0 - r && p.z < z1 + r)) }
 
+  // ---------- from the air into a room ----------
+  /** At a window of a room that is open to you: every speed is enough, but you have to fly at the glass, not along it (more than about 20 degrees). */
+  gate() {
+    const { P, H, wish, v } = this, { floor, you } = this.game; if (P.y < .1 || P.y > 2.95) return false;
+    for (const room of floor.rooms) { if (floor.locked && room !== floor.boss) continue; for (const pane of room.panes ?? []) {
+      pane.back ??= pane.m.clone().invert(); L.copy(P).applyMatrix4(pane.back); if (L.z < -1.05 || L.z > .3 || Math.abs(L.x) > pane.length / 2) continue; const into = W.copy(H).transformDirection(pane.back).z, across = into > .35 ? L.x - W.x / into * Math.min(0, L.z) : L.x; if (Math.abs(across) > pane.length / 2 || into < -.01 || Math.max(into, C.copy(wish).transformDirection(pane.back).z) < .35) continue;
+      const part = opening(pane, limit(Math.floor((across / pane.length + .5) * pane.parts), 0, pane.parts - 1)), x = limit(across, part.a + .3, part.b - .3), spot = this.place(room, pane, x); if (!spot) continue; // no free place behind it
+      v.copy(H).multiplyScalar(limit(this.pace, 5, 10)); this.crack(room, pane, part, v3(x, 0, 0).applyMatrix4(pane.m)); Object.assign(this, { phase: 'in', way: { room, pane, ...part, spot, x, t: 0 }, led: null, walls: [] }); return true;
+    } } return false;
+  }
+  /** The nearest place behind this window where you can stand, and from where you can walk on. */
+  place(room, pane, x) {
+    const key = `${Math.round(x * 5)}`, { box } = room, now = this.time; if (this.none?.pane === pane && this.none.key === key && Math.abs(this.none.time - now) < 1) return null; let best = null, least = 9;
+    for (let z = .7; z < 3.2; z += .15) for (let i = -8; i <= 8; i++) { const far = Math.hypot(i * .2, z - .7); if (far >= least) continue; const at = v3(x + i * .2, 0, z).applyMatrix4(pane.m), { x: ax, z: az } = at; if (ax < box.min.x + .25 || ax > box.max.x - .25 || az < box.min.z + .25 || az > box.max.z - .25 || push(at) || freeNear(at) > .15) continue; best = v3(ax, 0, az); least = far } if (!best) this.none = { pane, key, time: now }; return best;
+  }
+  /** The way through the hole, out or in: you stay between the bars. Inside you glide on to a free place. */
+  through(dt) {
+    const { P, v, way } = this, { pane, a, b, lo, hi, spot } = way, out = this.phase === 'out'; L.copy(P).applyMatrix4(pane.back);
+    if (!out && (L.z > .6 || (way.t += dt) > 1.5)) { const to = v3(spot.x, this.game.you.tall, spot.z), left = to.distanceTo(P), go = Math.max(2.5, Math.min(6, left * 8)) * dt; way.t += dt; if (left <= go || way.t > 2) { P.copy(to); return this.land() } P.addScaledVector(to.sub(P), go / left); return }
+    W.copy(v).add(P).applyMatrix4(pane.back).sub(L); W.z = out ? Math.min(-6, W.z) : limit(W.z, 5, 10); L.addScaledVector(W, dt); const k = 1 - Math.exp(-dt * 24); L.x += (limit(L.x, a + .3, b - .3) - L.x) * k; L.y += (limit(L.y, lo + .3, hi - .25) - L.y) * k; P.copy(L).applyMatrix4(pane.m); v.copy(W).add(L).applyMatrix4(pane.m).sub(P);
+    if (out && L.z < -1) { this.phase = 'free'; this.H.copy(v).normalize(); this.pace = Math.max(SLOW, v.length()) }
+  }
+
   // ---------- back in the office ----------
-  /** You flew in through the hole: walk on. */
-  land() { const { game, P, v } = this, { you } = game, b = you.body; this.finish(); b.at.set(P.x, 0, P.z); push(b.at); const s = Math.min(1, 3 / Math.max(.1, Math.hypot(v.x, v.z))); Object.assign(b, { vx: v.x * s, vz: v.z * s, y: Math.max(0, P.y - you.tall), vy: 0, hops: 0 }); you.height = P.y - b.y }
+  /** You flew in through a window: you stand in this room, look the way you flew, and keep a little speed. Who waited at another window comes here. */
+  land() {
+    const { game, P, way: { room, pane, spot, x } } = this, { you, crew } = game, b = you.body, ahead = v3(0, 0, 1).transformDirection(pane.m); let at = spot; if (push(at.clone())) at = this.place(room, pane, x) ?? at; this.finish(); b.at.set(at.x, 0, at.z); push(b.at); Object.assign(b, { vx: ahead.x * 2.2, vz: ahead.z * 2.2, y: 0, vy: 0, hops: 0 });
+    this.inside = { x: b.at.x, z: b.at.z, turn: you.turn, pitch: you.pitch }; you.height = P.y; you.eye.set(b.at.x, P.y, b.at.z); you.speed = 2.2; for (const p of crew.staff.people) if (p.state === 'arrive') Object.assign(p, { state: 'come', again: 0, way: [] });
+  }
   /** The key R: at once to the place where you were before. */
   home() { if (!this.on) return; const { you, camera } = this.game, { x, z, turn, pitch } = this.inside; this.finish(); you.put(x, z, turn, pitch); you.height = you.tall; you.eye.set(you.at.x, you.tall, you.at.z); camera.position.copy(you.eye) }
-  finish() { if (!this.on) return; const { you, goal } = this.game; Object.assign(this, { on: false, phase: '', away: false }); this.group.visible = false; you.roll = 0; you.keys.clear(); goal.fov = 66; if (this.hole) this.hole.wait = 5; if (you.person) { you.person.group.rotation.set(0, you.turn + Math.PI, 0); you.person.pose = 'stand'; you.person.now = {} } }
+  finish() { if (!this.on) return; const { you, goal } = this.game; Object.assign(this, { on: false, phase: '', way: null, led: null, walls: [], away: false }); this.group.visible = false; you.roll = 0; you.keys.clear(); goal.fov = 66; for (const h of this.holes) h.wait = 5; if (you.person) { you.person.group.rotation.set(0, you.turn + Math.PI, 0); you.person.pose = 'stand'; you.person.now = {} } }
   /** A key while you fly. Only the keys for flying do something, the others tell you how to come back. */
   press(code) { const { you } = this.game; if (code === 'KeyR') return this.home(); if (code === 'Tab') return you.held ? you.release() : you.hold(); if (/^(Key[WASD]|Arrow\w+|Space|Shift\w+|Control\w+)$/.test(code)) return void you.keys.add(code); if (/^Key[EFOQTBPC]$/.test(code)) this.tip = 2.5 }
   /** Who came to your window and waits? */
   get waiting() { const { x, z } = this.inside; return this.game.crew.staff.people.filter(p => p.news && ['come', 'arrive'].includes(p.state) && Math.hypot(p.group.position.x - x, p.group.position.z - z) < 4) }
   hint() {
     const { P, waiting: [one, ...more], tip, time } = this, far = Math.hypot(P.x, P.z), who = !one ? '' : more.length ? T('{0} kişi seni bekliyor', more.length + 1) : one.news.urgent ? T('{0} iznini bekliyor', one.name) : T('{0} seni bekliyor', one.name);
-    return [who, tip ? T('Önce ofise dön') : far > EDGE + 8 ? T('Şehir burada bitiyor') : time < 12 ? T('W ileri · S geri · A D yana · Boşluk yüksel · Ctrl alçal · Shift hızlan') : T('{0} m/s · ofis {1} m', Math.round(this.v.length()), Math.round(Math.hypot(P.x - this.inside.x, P.y - 1.6, P.z - this.inside.z))), T('R · Ofise dön')].filter(Boolean).join(' · ');
+    return [who, tip ? T('Önce ofise dön') : this.idle ? T('Yavaşça dönüyorsun · Uçmak için tıkla') : far > EDGE + 8 ? T('Şehir burada bitiyor') : time < 14 ? T('W hızlı · S yavaş · Shift en hızlı · A D yana · Boşluk yüksel · Ctrl alçal · Bir cama uç, içeri gir') : T('{0} m/s · ofis {1} m', Math.round(this.v.length()), Math.round(Math.hypot(P.x - this.inside.x, P.y - 1.6, P.z - this.inside.z))), T('R · Ofise dön')].filter(Boolean).join(' · ');
   }
 
   /** For a few pictures all of it is drawn deep under the ground: the graphics card has it then. */
-  warmed() { this.warming = 0; this.group.position.y = 0; this.group.visible = this.on; for (const c of this.group.children) { c.visible = c !== this.simple; c.frustumCulled = c.material === this.game.city.street } }
+  warmed() { this.warming = 0; this.group.position.y = 0; this.group.visible = this.on; for (const c of this.group.children) { c.visible = c !== this.simple; c.frustumCulled = c.material === this.game.city.street } this.fit() }
   update(dt) {
     if (!this.on && this.ready < 5 && this.game.you.walking && (this.rest -= dt) < 0) { this.rest = .12; if (this.ready < 4) this.make(); else { const { children } = this.group, one = children[this.nth++]; if (one) { this.group.position.y = -3000; this.group.visible = true; for (const c of children) c.visible = c === one; one.frustumCulled = false } else { this.warmed(); this.ready = 5; this.warming = 3 } } } else if (this.warming) this.warming--; // one after another, so no picture has to wait long
-    this.pieces(dt); const { game, hole } = this, { you, floor } = game; if (hole) { if (floor.rooms !== this.known) { this.known = floor.rooms; this.again() } } if (this.on) { if (floor.rooms !== this.built) this.build(); return }
-    if (this.hole) { this.hole.wait -= dt; A.set((hole.a + hole.b) / 2, 0, 0).applyMatrix4(hole.pane.m); if (this.hole.wait <= 0 && (game.here !== floor || !you.walking || Math.hypot(you.at.x - A.x, you.at.z - A.z) > 2.5)) this.mend() }
+    this.pieces(dt); const { game } = this, { you, floor } = game; if (floor.rooms !== this.known) { this.known = floor.rooms; this.again() } if (this.on) { if (floor.rooms !== this.built) { this.build(); this.fit() } return }
+    for (const hole of [...this.holes]) if ((hole.wait -= dt) <= 0 && (game.here !== floor || !you.walking || !this.beside(hole))) this.mend(hole);
   }
   /** Far from our building its rooms are not drawn, only a simple front. */
-  rooms(camera) { const { floor } = this.game, [x0, x1, , , z0, z1] = this.around, { P } = this; this.away = Math.hypot(Math.max(0, x0 - P.x, P.x - x1), P.y - 1.5, Math.max(0, z0 - P.z, P.z - z1)) > NEAR; this.simple.visible = this.away; if (this.away) floor.hide(); else { floor.show(camera, false, this.phase === 'free'); floor.roof(true) } }
+  rooms(camera) { const { floor } = this.game, [x0, x1, , , z0, z1] = this.around, { P } = this; this.away = Math.hypot(Math.max(0, x0 - P.x, P.x - x1), P.y - 1.5, Math.max(0, z0 - P.z, P.z - z1)) > NEAR; this.simple.visible = this.away; for (const g of this.gaps) g.mesh.visible = g.shut && !this.away; if (this.away) floor.hide(); else { floor.show(camera, false, this.phase === 'free'); floor.roof(true) } }
   /** Your body lies in the air a little later than your eyes turn. You see only the arms. */
   body(p, dt) { const { camera, light } = this.game; this.late.slerp(camera.quaternion, 1 - Math.exp(-dt * 9)); const g = p.group; g.quaternion.copy(this.late).multiply(LIE); g.position.copy(camera.position).sub(A.set(0, 1.3, -.17).multiplyScalar(p.size ?? 1).applyQuaternion(g.quaternion)); p.pose = 'fly'; p.update(dt, null); light.outdoor(p, dt) }
   /** The pictures for the shiny things are made without all this. */
@@ -108,7 +176,7 @@ export class Flight {
   /** Everything is made in small steps soon after you begin to walk, so the first broken window does not stop the picture. A jump that comes earlier makes the rest at once. */
   prepare() { while (this.ready < 4) this.make() }
   /** Another town is outside: you go home, and everything here is made again when you walk. */
-  renew() { this.home(); for (const o of this.group.children) { o.geometry.dispose(); o.userData.map?.dispose() } this.group.clear(); this.group.position.y = 0; this.group.visible = false; Object.assign(this, { ready: 0, nth: 0, warming: 0, rest: 1.5, own: null, simple: null, built: null, town: null }) }
+  renew() { this.home(); for (const o of this.group.children) { o.geometry.dispose(); o.userData.map?.dispose() } this.group.clear(); this.group.position.y = 0; this.group.visible = false; Object.assign(this, { ready: 0, nth: 0, warming: 0, rest: 1.5, own: null, simple: null, built: null, town: null, gaps: [], fitted: null }) }
   make() {
     const { game } = this, { city, scene } = game, step = this.ready++; if (!step) { this.town = city.more(); return this.group.add(...this.town.meshes) } if (step === 1) return this.group.add(...(city.green ?? green)(city, this.town.boxes)); if (step === 2) return this.build(); if (this.fall) return; this.look = shard(); const piece = new THREE.BufferGeometry(), P = [[-.05, -.04], [.06, -.03], [.01, .07]], at = [], soft = [], put = (list, s) => { for (const [x, y] of list) { at.push(x, y, 0); soft.push(s) } }; put(P, .34); P.forEach((p, i) => { const q = P[(i + 1) % 3], in1 = p.map(v => v * .93), in2 = q.map(v => v * .93); put([p, q, in2, p, in2, in1], .7) }); piece.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); piece.setAttribute('soft', new THREE.Float32BufferAttribute(soft, 1)); piece.computeVertexNormals();
     // drawn a few times under the ground, so the first broken glass does not have to wait for the graphics card
