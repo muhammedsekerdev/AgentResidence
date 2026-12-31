@@ -1,7 +1,7 @@
 // Out of the window: who jumps at the glass faster than 9 m/s breaks it, and flies over the town. The rooms are not changed:
 // only the picture of one glass goes away, and it comes back later. Everything here is drawn only while you fly.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH } from './build.js';
 import { canvasOf } from './materials.js';
 import { random, setSeed } from './parts.js';
@@ -11,19 +11,19 @@ import { push } from './walk.js';
 import { T } from './words.js';
 
 export const FAST = 9; // metres in a second: at this speed the glass still holds
-const BAR = 2.42, CALM = 16, QUICK = 42, WIDTH = .5, STREET = -62, TOP = 130, EDGE = 300, END = 340, ROOF = 27.4, NEAR = 70; // the bar over the big glass, two speeds, your size, the lowest and the highest place, the end of the town, our roof, and how far the rooms are drawn
+const BAR = 2.42, CALM = 16, QUICK = 42, WIDTH = .5, STREET = -62, TOP = 130, EDGE = 300, END = 340, ROOF = 27.4, NEAR = 50; // the bar over the big glass, two speeds, your size, the lowest and the highest place, the end of the town, our roof, and how far the rooms are drawn
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), A = v3(), B = v3(), C = v3(), L = v3(), W = v3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), ONE = v3(1, 1, 1), limit = (v, a, b) => Math.max(a, Math.min(b, v));
 const LIE = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3(-1), v3(0, 0, -1), v3(0, -1))); // the body lies in the air: the head goes first, and the front looks down
 
 export class Flight {
-  constructor(game) { Object.assign(this, { game, on: false, phase: '', P: v3(), v: v3(), hole: null, tip: 0, time: 0, group: new THREE.Group(), away: false, late: new THREE.Quaternion(), broken: 0 }); this.group.visible = false; game.scene.add(this.group) }
+  constructor(game) { Object.assign(this, { game, on: false, phase: '', P: v3(), v: v3(), hole: null, tip: 0, time: 0, group: new THREE.Group(), away: false, ready: 0, nth: 0, warming: 0, rest: 1.5, late: new THREE.Quaternion(), broken: 0 }); this.group.visible = false; game.scene.add(this.group) }
   /** Only in your own building, and only while no other person can see you. */
   can() { const { here, floor, online, decor, you } = this.game; return here === floor && online.state === 'off' && !decor.on && !you.arm }
 
   // ---------- the glass ----------
   /** Called before a step. Returns true when this step goes through a glass. */
   breaks(dt) {
-    const { you, floor } = this.game, b = you.body, speed = Math.hypot(b.vx, b.vz); if (speed > 5 && !this.town) this.prepare(); if (speed <= FAST + 1e-6 || !(b.y > 0 || b.vy > 0) || !(dt > 0) || !this.can()) return false;
+    const { you, floor } = this.game, b = you.body, speed = Math.hypot(b.vx, b.vz); if (speed > 7 && this.ready < 4) this.prepare(); if (speed <= FAST + 1e-6 || !(b.y > 0 || b.vy > 0) || !(dt > 0) || !this.can()) return false;
     for (const room of floor.rooms) for (const pane of room.panes ?? []) {
       pane.back ??= pane.m.clone().invert(); A.set(b.at.x, 0, b.at.z).applyMatrix4(pane.back); B.set(b.at.x + b.vx * dt, 0, b.at.z + b.vz * dt).applyMatrix4(pane.back); if (A.z < .4 || B.z > .46 || (A.z - B.z) / dt < 1.5) continue;
       const x = A.x + (B.x - A.x) * limit((A.z - .46) / (A.z - B.z), 0, 1); if (Math.abs(x) > pane.length / 2) continue; const hole = opening(pane, limit(Math.floor((x / pane.length + .5) * pane.parts), 0, pane.parts - 1)), spot = v3(limit(x, hole.a + .3, hole.b - .3), 0, .47).applyMatrix4(pane.m); if (push(spot)) continue; // a cupboard or a sofa is in front of it
@@ -31,9 +31,9 @@ export class Flight {
     } return false;
   }
   start(room, pane, hole, spot) {
-    const { game } = this, { you, crew, sound } = game, b = you.body, { staff } = crew; if (!this.town) this.prepare(); const back = A.copy(spot).applyMatrix4(pane.back).setZ(1.3).applyMatrix4(pane.m); this.inside = { x: back.x, z: back.z, turn: you.turn, pitch: you.pitch }; this.P.copy(you.eye); this.v.set(b.vx, Math.max(0, b.vy) * .5 + .6, b.vz);
+    const { game } = this, { you, crew, sound } = game, b = you.body, { staff } = crew; this.prepare(); this.warmed(); const back = A.copy(spot).applyMatrix4(pane.back).setZ(1.3).applyMatrix4(pane.m); this.inside = { x: back.x, z: back.z, turn: you.turn, pitch: you.pitch }; this.P.copy(you.eye); this.v.set(b.vx, Math.max(0, b.vy) * .5 + .6, b.vz);
     if (this.hole?.pane !== pane || this.hole.a !== hole.a) { this.mend(); this.hole = { ...hole, room, pane }; this.open(); this.shatter(); sound.play('window', spot.clone().setY(1.3)); this.broken++ }
-    Object.assign(this, { on: true, phase: 'out', time: 0, tip: 0, tilt: 0 }); this.build(); this.group.visible = true; b.at.set(back.x, 0, back.z); push(b.at); Object.assign(b, { vx: 0, vz: 0, y: 0, vy: 0, hops: 0 }); Object.assign(this.inside, { x: b.at.x, z: b.at.z }); game.tea.leave(); you.dip = 0; you.low = false; this.late.copy(game.camera.quaternion);
+    Object.assign(this, { on: true, phase: 'out', time: 0, tip: 0, tilt: 0 }); if (game.floor.rooms !== this.built) this.build(); this.group.visible = true; b.at.set(back.x, 0, back.z); push(b.at); Object.assign(b, { vx: 0, vz: 0, y: 0, vy: 0, hops: 0 }); Object.assign(this.inside, { x: b.at.x, z: b.at.z }); game.tea.leave(); you.dip = 0; you.low = false; this.late.copy(game.camera.quaternion);
     if (staff.talking) { const p = staff.talking; p.state = 'come'; p.again = 0; p.talking = false; staff.talking = null; staff.card(null) } // the talk goes on when you are back
   }
   /** Takes the picture of the glass away and puts the rest around the hole. */
@@ -90,7 +90,10 @@ export class Flight {
     return [who, tip ? T('Önce ofise dön') : far > EDGE + 8 ? T('Şehir burada bitiyor') : time < 12 ? T('W ileri · S geri · A D yana · Boşluk yüksel · Ctrl alçal · Shift hızlan') : T('{0} m/s · ofis {1} m', Math.round(this.v.length()), Math.round(Math.hypot(P.x - this.inside.x, P.y - 1.6, P.z - this.inside.z))), T('R · Ofise dön')].filter(Boolean).join(' · ');
   }
 
+  /** For a few pictures all of it is drawn deep under the ground: the graphics card has it then. */
+  warmed() { this.warming = 0; this.group.position.y = 0; this.group.visible = this.on; for (const c of this.group.children) { c.visible = c !== this.simple; c.frustumCulled = c.material === this.game.city.street } }
   update(dt) {
+    if (!this.on && this.ready < 5 && this.game.you.walking && (this.rest -= dt) < 0) { this.rest = .12; if (this.ready < 4) this.make(); else { const { children } = this.group, one = children[this.nth++]; if (one) { this.group.position.y = -3000; this.group.visible = true; for (const c of children) c.visible = c === one; one.frustumCulled = false } else { this.warmed(); this.ready = 5; this.warming = 3 } } } else if (this.warming) this.warming--; // one after another, so no picture has to wait long
     this.pieces(dt); const { game, hole } = this, { you, floor } = game; if (hole) { if (floor.rooms !== this.known) { this.known = floor.rooms; this.again() } } if (this.on) { if (floor.rooms !== this.built) this.build(); return }
     if (this.hole) { this.hole.wait -= dt; A.set((hole.a + hole.b) / 2, 0, 0).applyMatrix4(hole.pane.m); if (this.hole.wait <= 0 && (game.here !== floor || !you.walking || Math.hypot(you.at.x - A.x, you.at.z - A.z) > 2.5)) this.mend() }
   }
@@ -102,10 +105,12 @@ export class Flight {
   shown(yes) { this.group.visible = yes && this.on }
 
   // ---------- what only somebody in the air can see ----------
-  prepare() {
-    const { game } = this, { city, scene } = game; this.look = shard(); this.town = city.more(); this.group.add(...this.town.meshes, green(city, this.town.boxes)); const piece = new THREE.BufferGeometry(), P = [[-.05, -.04], [.06, -.03], [.01, .07]], at = [], soft = [], put = (list, s) => { for (const [x, y] of list) { at.push(x, y, 0); soft.push(s) } }; put(P, .34); P.forEach((p, i) => { const q = P[(i + 1) % 3], in1 = p.map(v => v * .93), in2 = q.map(v => v * .93); put([p, q, in2, p, in2, in1], .7) }); piece.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); piece.setAttribute('soft', new THREE.Float32BufferAttribute(soft, 1)); piece.computeVertexNormals();
+  /** Everything is made in small steps soon after you begin to walk, so the first broken window does not stop the picture. A jump that comes earlier makes the rest at once. */
+  prepare() { while (this.ready < 4) this.make() }
+  make() {
+    const { game } = this, { city, scene } = game, step = this.ready++; if (!step) { this.town = city.more(); return this.group.add(...this.town.meshes) } if (step === 1) return this.group.add(...green(city, this.town.boxes)); if (step === 2) return this.build(); this.look = shard(); const piece = new THREE.BufferGeometry(), P = [[-.05, -.04], [.06, -.03], [.01, .07]], at = [], soft = [], put = (list, s) => { for (const [x, y] of list) { at.push(x, y, 0); soft.push(s) } }; put(P, .34); P.forEach((p, i) => { const q = P[(i + 1) % 3], in1 = p.map(v => v * .93), in2 = q.map(v => v * .93); put([p, q, in2, p, in2, in1], .7) }); piece.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); piece.setAttribute('soft', new THREE.Float32BufferAttribute(soft, 1)); piece.computeVertexNormals();
     // drawn a few times under the ground, so the first broken glass does not have to wait for the graphics card
-    this.fall = new THREE.InstancedMesh(piece, this.look, 150); this.warm = new THREE.Mesh(jagged(-.1, .1, 0, .2).translate(0, -300, 0), this.look); this.fall.count = 1; this.fall.setMatrixAt(0, M.makeTranslation(0, -300, 0)); for (const o of [this.fall, this.warm]) { o.frustumCulled = false; o.renderOrder = this.look.userData.order; scene.add(o) } this.fall.age = 0; this.build();
+    this.fall = new THREE.InstancedMesh(piece, this.look, 150); this.warm = new THREE.Mesh(jagged(-.1, .1, 0, .2).translate(0, -300, 0), this.look); this.fall.count = 1; this.fall.setMatrixAt(0, M.makeTranslation(0, -300, 0)); for (const o of [this.fall, this.warm]) { o.frustumCulled = false; o.renderOrder = this.look.userData.order; scene.add(o) } this.fall.age = 0;
   }
   /** Our own building: floors over and under the rooms, bays where the offices are, and a roof. */
   build() {
@@ -130,11 +135,13 @@ function jagged(a, b, lo, hi) {
   corners.forEach(([x0, y0], i) => { const [x1, y1] = corners[(i + 1) % 4], l = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / l, uy = (y1 - y0) / l; for (let t = 0; t < l - .01;) { const w = Math.min(l - t, some(.04, .32)), end = Math.min(t, l - t - w), deep = end < .15 ? some(.15, .5) : some(.02, .24) * (Math.random() < .3 ? 1.5 : .8), q = t + w * some(.1, .9), p0 = [x0 + ux * t, y0 + uy * t], p1 = [x0 + ux * (t + w), y0 + uy * (t + w)], tip = [x0 + ux * q - uy * deep, y0 + uy * q + ux * deep]; tri(.24, p0, p1, tip); line(p0, tip); line(p1, tip); t += w } });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('soft', new THREE.Float32BufferAttribute(S, 1)); g.computeVertexNormals(); return g;
 }
-/** Trees and cars in the streets near us. One draw, with the picture of the ground. */
+/** The same ball with every point only once. */
+const round = g => { g.attributes.uv.array.fill(0); return mergeVertices(g, 1e-3) };
+/** Trees and cars in the streets near us, in four parts, with the picture of the ground. */
 function green(city, more) {
-  setSeed(31); const list = [], paint = (g, color, bright = 1) => { const c = new THREE.Color(color).multiplyScalar(bright); g = g.index ? g.toNonIndexed() : g; const m = g.attributes.position.count, col = new Float32Array(m * 3); for (let i = 0; i < m; i++) col.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(m * 2).fill(.015), 2)); list.push(g) };
-  const free = (x, z, r) => ![city.boxes, more].some(b => b.some(([x0, x1, , , z0, z1]) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r)) && !(Math.abs(x) < 62 && z > -11 && z < 14); // our own building can get wide
-  for (let gx = -6; gx <= 6; gx++) for (let gz = -6; gz <= 6; gz++) { const X = gx * 38 + 17, Z = gz * 38 - 17; for (let i = -1; i < 2; i++) for (const s of [-1, 1]) for (const [x, z] of [[X + s * 5.2, Z + 19 + i * 8], [X + 19 + i * 8, Z + s * 5.2]]) { if (random() < .35 || !free(x, z, 2)) continue; const h = random(2.2, 4.2), r = random(1.3, 2.2); paint(new THREE.CylinderGeometry(.14, .2, h, 5).translate(x, STREET + h / 2, z), '#a07a58', 2); paint(new THREE.IcosahedronGeometry(r, 1).scale(1, random(.9, 1.3), 1).translate(x, STREET + h + r * .6, z), ['#7fc25e', '#98cf62', '#62ad5a'][random() * 3 | 0]) }
-    for (let i = 0; i < 3; i++) { const along = random() < .5, s = random() < .5 ? -1 : 1, q = random(4, 34), x = along ? X + s * 1.6 : X + q, z = along ? Z + q : Z + s * 1.6; if (!free(x, z, 2.5)) continue; const color = ['#ffffff', '#e0483a', '#3f74c9', '#f2c14a', '#3a3f4a', '#c9ced6'][random() * 6 | 0], w = along ? 1.8 : 4.2, d = along ? 4.2 : 1.8; paint(new THREE.BoxGeometry(w, .75, d).translate(x, STREET + .65, z), color, 4); paint(new THREE.BoxGeometry(w * .8, .6, d * .8).scale(along ? 1 : .62, 1, along ? .62 : 1).translate(x, STREET + 1.3, z), '#8aa2b4', 1.6) } }
-  const m = new THREE.Mesh(mergeGeometries(list), city.street); m.renderOrder = 11; m.frustumCulled = false; return m;
+  setSeed(31); const parts = [[], [], [], []]; let list; const paint = (g, color, bright = 1) => { const c = new THREE.Color(color).multiplyScalar(bright), n = g.attributes.position.count, tint = new Float32Array(n * 3); for (let i = 0; i < n; i++) tint.set([c.r, c.g, c.b], i * 3); if (!g.index) g.setIndex([...Array(n).keys()]); g.attributes.uv.array.fill(.015); g.setAttribute('color', new THREE.BufferAttribute(tint, 3)); list.push(g) };
+  const near = [city.boxes, more].flat().filter(b => Math.max(Math.abs(b[0]), Math.abs(b[4])) < 330), crown = round(new THREE.IcosahedronGeometry(1, 1)), trunk = new THREE.CylinderGeometry(.14, .2, 1, 5), box = new THREE.BoxGeometry(1, 1, 1), free = (x, z, r) => !near.some(([x0, x1, , , z0, z1]) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) && !(Math.abs(x) < 62 && z > -11 && z < 14); // our own building can get wide
+  for (let gx = -6; gx <= 6; gx++) for (let gz = -6; gz <= 6; gz++) { const X = gx * 38 + 17, Z = gz * 38 - 17; list = parts[(gx > 0 ? 1 : 0) + (gz > 0 ? 2 : 0)]; for (let i = -1; i < 2; i++) for (const s of [-1, 1]) for (const [x, z] of [[X + s * 5.2, Z + 19 + i * 8], [X + 19 + i * 8, Z + s * 5.2]]) { if (random() < .35 || !free(x, z, 2)) continue; const h = random(2.2, 4.2), r = random(1.3, 2.2); paint(trunk.clone().scale(1, h, 1).translate(x, STREET + h / 2, z), '#a07a58', 2); paint(crown.clone().scale(r, r * random(.9, 1.3), r).translate(x, STREET + h + r * .6, z), ['#7fc25e', '#98cf62', '#62ad5a'][random() * 3 | 0]) }
+    for (let i = 0; i < 3; i++) { const along = random() < .5, s = random() < .5 ? -1 : 1, q = random(4, 34), x = along ? X + s * 1.6 : X + q, z = along ? Z + q : Z + s * 1.6; if (!free(x, z, 2.5)) continue; const color = ['#ffffff', '#e0483a', '#3f74c9', '#f2c14a', '#3a3f4a', '#c9ced6'][random() * 6 | 0], w = along ? 1.8 : 4.2, d = along ? 4.2 : 1.8; paint(box.clone().scale(w, .75, d).translate(x, STREET + .65, z), color, 4); paint(box.clone().scale(w * (along ? .8 : .5), .6, d * (along ? .5 : .8)).translate(x, STREET + 1.3, z), '#8aa2b4', 1.6) } }
+  return parts.map(p => { const m = new THREE.Mesh(mergeGeometries(p), city.street); m.renderOrder = 11; return m });
 }
