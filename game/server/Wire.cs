@@ -12,7 +12,7 @@ namespace AgentResidence.Online;
 /// </summary>
 public static partial class Wire
 {
-    public const int Version = 1, MostText = 4096, MostPlan = 65536, MostVoice = 1000;
+    public const int Version = 2, MostText = 4096, MostPlan = 65536, MostVoice = 1000;
     public const float Hearing = 14;
 
     /// <summary>One field: its name, and a test that gives back a clean value, or null when it is wrong.</summary>
@@ -49,8 +49,8 @@ public static partial class Wire
     static readonly Field Person = Whole("id", 1, 65535);
     static readonly Field[] Plan =
     [
-        List("offices", 64, Whole("slot", 0, 63), Yes("hidden"), Maybe(Word("kind", "books", "strategy", "learning", "shop", "data", "studio")), Maybe(Color("accent")), Maybe(Word("floor", "oak", "walnut", "carpet"))),
-        List("workers", 200, Whole("n", 0, 999), Whole("slot", -1, 63), Word("desk", "chief", "manager", "w1", "w2", "w3", "w4"), Look),
+        List("offices", 64, Whole("slot", 0, 63), Yes("hidden"), Maybe(Word("kind", "books", "strategy", "learning", "shop", "data", "studio")), Maybe(Color("accent")), Maybe(Word("floor", "oak", "walnut", "carpet")), Maybe(Whole("desks", 4, 11))),
+        List("workers", 200, Whole("n", 0, 999), Whole("slot", -1, 63), Word("desk", "chief", "manager", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11"), Look),
         List("things", 60, Word("kind", "tv", "walltv", "sofa", "armchair", "chair", "stool", "table", "lowtable", "tea", "shelf", "lamp", "plant", "tree", "rug", "picture", "map"), Whole("slot", -2, 63), Whole("color", 0, 20), Number("x", -400, 400), Number("y", 0, 4), Number("z", -400, 400), Number("turn", -4, 7)),
     ];
     static readonly Field[] Crew = [List("list", 200, Whole("n", 0, 999), Number("x", -400, 400), Number("z", -400, 400), Number("turn", -400, 400), Word("pose", Poses))];

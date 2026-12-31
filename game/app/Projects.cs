@@ -3,11 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace AgentResidence;
 
-/// <summary>One project folder on this computer.</summary>
-record Project(string name, string path, string about, DateTime last);
+/// <summary>One project folder on this computer. `inside` is the name of the project in the list that has this folder in it.</summary>
+record Project(string name, string path, string about, DateTime last, string inside = "");
 
-/// <summary>One talk with Claude Code: its title, and the folder where it was opened.</summary>
-record Talk(string id, string title, string folder, DateTime last);
+/// <summary>One talk with Claude Code: its title, and the folder where it was opened. `from` is the name of another folder of the team, or empty.</summary>
+record Talk(string id, string title, string folder, DateTime last, string from = "");
 
 /// <summary>One message of a talk.</summary>
 record Said(bool you, string text, DateTime time);
@@ -27,7 +27,8 @@ static partial class Projects
     {
         var folder = Home;
         if (!folder.Exists) return [];
-        return [.. folder.EnumerateDirectories().Select(Find).OfType<Project>().DistinctBy(p => p.path.ToLowerInvariant()).OrderByDescending(p => p.last).Take(60)];
+        Project[] all = [.. folder.EnumerateDirectories().Select(Find).OfType<Project>().DistinctBy(p => Clean(p.path).ToLowerInvariant()).OrderByDescending(p => p.last).Take(60)];
+        return [.. all.Select(p => p with { inside = all.Where(o => o != p && Inside(o.path, p.path) && !General(o.path)).MaxBy(o => o.path.Length)?.name ?? "" })];
     }
 
     static Project? Find(DirectoryInfo folder)
@@ -43,18 +44,67 @@ static partial class Projects
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>The talks of one project, the newest first, with the titles that you see in Claude. Worktrees of the project count too.</summary>
+    // ---------- which folders belong to one team ----------
+    // Yes: the chosen folder with its worktrees, every folder inside it, and the folders above it.
+    // On the way up we stop at a general place (a drive, your home folder and everything above it, Documents, Desktop …)
+    // and at a folder that is only a collection of projects.
+
+    static string Clean(string path) => Path.TrimEndingDirectorySeparator(path.Replace('/', '\\'));
+    static bool Same(string a, string b) => Clean(a).Equals(Clean(b), StringComparison.OrdinalIgnoreCase);
+    /// <summary>With a separator at the end, so Shop2 is not inside Shop.</summary>
+    static bool Inside(string parent, string path) => Clean(path).StartsWith(Clean(parent).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    static readonly string Me = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    static readonly string[] Places =
+        [.. new[] { Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.MyPictures, Environment.SpecialFolder.MyMusic, Environment.SpecialFolder.MyVideos, Environment.SpecialFolder.CommonDocuments, Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData }.Select(Environment.GetFolderPath)
+            .Concat(new[] { "Documents", "Desktop", "Downloads", "OneDrive" }.Select(n => Path.Combine(Me, n))).Append(Environment.GetEnvironmentVariable("OneDrive") ?? "").Append(Path.GetTempPath()).Where(p => p.Length > 0)];
+    static bool General(string path) => Path.GetPathRoot(path) is not { Length: > 0 } root || Same(root, path) || Same(Me, path) || Inside(path, Me) || Places.Any(p => Same(p, path));
+
+    static bool Repository(string path) => Path.Exists(Path.Combine(path, ".git"));
+    /// <summary>
+    /// A folder that is no repository itself but holds two or more other projects: repositories, or folders with talks. One with the name of
+    /// the folder in front, like shop-api in Shop, is a part of the same project and does not count.
+    /// </summary>
+    static bool Collection(string path, string below) => Directory.Exists(path) && !Repository(path) && Directory.EnumerateDirectories(path, "*", new EnumerationOptions())
+        .Where(d => !Same(d, below) && !Path.GetFileName(d).StartsWith(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase) && (Repository(d) || Directory.Exists(Path.Combine(Home.FullName, Code(d))))).Take(2).Count() == 2;
+
+    static string[] Above(string path)
+    {
+        List<string> list = [];
+        for (var below = path; !General(below) && Path.GetDirectoryName(below) is { } up && !General(up) && !Collection(up, below); below = up) list.Add(up);
+        return [.. list];
+    }
+
+    /// <summary>The name that Claude Code gives to the folder of a project. Two paths can have the same name, so it only says where to look. Very long names are cut.</summary>
+    static string Code(string path) => Regex.Replace(path, "[^a-zA-Z0-9]", "-") is { Length: > 200 } name ? name[..200] : Regex.Replace(path, "[^a-zA-Z0-9]", "-");
+
+    const string Copies = @"\.claude\worktrees\";
+    /// <summary>A worktree belongs to the folder that it is a copy of.</summary>
+    static string Root(string folder) => Clean(folder) is var f && f.IndexOf(Copies, StringComparison.OrdinalIgnoreCase) is >= 0 and var i ? f[..i] : f;
+
+    /// <summary>The talks of a whole team: first the chosen folder, then the other folders of the project. The newest first, with the titles that you see in Claude.</summary>
     public static Talk[] Talks(string path)
     {
         if (path.Length == 0 || !Home.Exists) return [];
-        var name = Regex.Replace(path.TrimEnd('\\', '/'), "[^a-zA-Z0-9]", "-");
+        path = Clean(path);
         try
         {
-            return [.. Home.EnumerateDirectories(name + "*").Where(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || d.Name.StartsWith(name + "--claude-worktrees-", StringComparison.OrdinalIgnoreCase))
-                .SelectMany(d => d.EnumerateFiles("*.jsonl")).OrderByDescending(f => f.LastWriteTimeUtc).Take(40).Select(TalkIn).OfType<Talk>()];
+            var (code, whole) = (Code(path), !General(path));
+            var above = Above(path);
+            string[] names = [.. above.Select(Code)];
+            bool Of(string name, string of) => name.Equals(of, StringComparison.OrdinalIgnoreCase) || name.StartsWith(of + "--claude-worktrees-", StringComparison.OrdinalIgnoreCase) || of.Length == 200 && name.StartsWith(of, StringComparison.OrdinalIgnoreCase);
+            // The real folder is in the first lines of each file. Titles are at the end, and only the talks that we show need one.
+            var found = Home.EnumerateDirectories().Where(d => Of(d.Name, code) || whole && d.Name.StartsWith(code, StringComparison.OrdinalIgnoreCase) || names.Any(n => Of(d.Name, n)))
+                .SelectMany(d => d.EnumerateFiles("*.jsonl")).Where(f => Guid.TryParse(Path.GetFileNameWithoutExtension(f.Name), out _)).AsParallel()
+                .Select(f => (file: f, folder: FolderOf(f))).Where(t => t.folder is not null).Select(t => (t.file, folder: t.folder!, from: From(Root(t.folder!)))).Where(t => t.from is not null).AsEnumerable()
+                .OrderByDescending(t => t.file.LastWriteTimeUtc).GroupBy(t => t.from!, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key.Length > 0).ToArray();
+            string? From(string root) => Same(root, path) ? "" : whole && Inside(path, root) ? Path.GetRelativePath(path, root) : above.FirstOrDefault(a => Same(a, root)) is { } up ? Path.GetFileName(up) : null;
+            return [.. found.SelectMany(g => g.Take(40)).Take(100).AsParallel().AsOrdered().Select(t => TalkIn(t.file, t.folder) is { } talk ? talk with { from = t.from! } : null).OfType<Talk>()];
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException || e is AggregateException { InnerException: IOException or UnauthorizedAccessException }) { return []; }
     }
+
+    static string? FolderOf(FileInfo file) { try { return PathIn(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } }
 
     /// <summary>The file of one talk. The name of a talk is always a Guid, so nothing else can be opened with it.</summary>
     public static FileInfo? FileOf(string session)
@@ -133,11 +183,11 @@ static partial class Projects
     [GeneratedRegex(@"<(system-reminder|local-command-[a-z]+|command-[a-z]+|task-notification|ide_[a-z_]+)\b[^>]*>.*?</\1>", RegexOptions.Singleline)]
     private static partial Regex Notes();
 
-    static Talk? TalkIn(FileInfo file)
+    static Talk? TalkIn(FileInfo file, string folder)
     {
         try
         {
-            if (PathIn(file) is not { } folder || !Directory.Exists(folder)) return null;
+            if (!Directory.Exists(folder)) return null;
             using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             // Claude Code writes the title again and again, so the end of the file is enough.
             stream.Seek(Math.Max(0, stream.Length - 400_000), SeekOrigin.Begin);

@@ -15,6 +15,7 @@ import { play } from './sounds.js';
 import { Voice } from './voice.js';
 import { CHAIR } from './you.js';
 import { WIDE } from './shared.js';
+import { FEW, sizeFor } from './team.js';
 import { T } from './words.js';
 
 const el = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e }, $ = id => document.getElementById(id), button = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
@@ -42,7 +43,7 @@ class Guest extends Body {
 }
 
 /** The floor of somebody else, built again from a short plan. The names, rules and screens are made up here. */
-class Visit {
+export class Visit {
   constructor(game, owner) { Object.assign(this, { game, owner, workers: new Map(), floor: null, key: '' }) }
   /** One plan after another. */
   read(plan) { return this.line = (this.line ?? Promise.resolve()).then(() => this.gone ? null : this.use(plan)) }
@@ -52,7 +53,7 @@ class Visit {
     const old = this.workers; this.workers = new Map(); for (const w of plan.workers) { const room = w.slot < 0 ? floor.boss : floor.offices.get('s' + w.slot), seat = room?.seats[w.desk]; if (!seat) continue; const same = old.get(w.n); if (same && JSON.stringify(same.look) === JSON.stringify(w.look)) { old.delete(w.n); this.workers.set(w.n, same); continue } const b = new Body(game, w.look, same?.goal ?? { ...seat, pose: 'type' }); b.look = w.look; this.workers.set(w.n, b) } for (const b of old.values()) b.dispose(); this.screens();
   }
   async build(offices) {
-    const { game } = this, floor = new Residence(game.scene, game.materials, game.light, game.note), sorted = [...offices].sort((a, b) => a.slot - b.slot), projects = sorted.map((o, i) => ({ id: 's' + o.slot, slot: o.slot, name: T('Ofis {0}', i + 1), kind: o.kind ?? 'studio', accent: o.accent, floor: o.floor, hidden: o.hidden, rules: made })), open = projects.filter(p => !p.hidden), how = { rays: 40, keep: !game.testing, gentle: true };
+    const { game } = this, floor = new Residence(game.scene, game.materials, game.light, game.note), sorted = [...offices].sort((a, b) => a.slot - b.slot), projects = sorted.map((o, i) => ({ id: 's' + o.slot, slot: o.slot, name: T('Ofis {0}', i + 1), kind: o.kind ?? 'studio', accent: o.accent, floor: o.floor, desks: o.desks ? sizeFor(o.desks) : FEW, hidden: o.hidden, rules: made })), open = projects.filter(p => !p.hidden), how = { rays: 40, keep: !game.testing, gentle: true };
     floor.away = true; const later = await floor.open(open, made, how); for (const p of projects) if (p.hidden) { floor.close({ ...p, name: '' }); floor.closed.get(p.id).sign.visible = false } floor.solids(); floor.hide(); if (this.gone) return floor.dispose(); const old = this.floor; this.floor = floor; if (old) { if (game.here === old) { const { x, z } = game.you.at; game.enter(floor, x, z, game.you.turn) } old.things?.clear(); old.dispose() }
     if (later.length) this.growing = floor.grow(later, open, made, how, { step() {}, hall: () => floor.gone || game.relight([floor.hall], floor), ready: () => { if (!floor.gone) { floor.lit = null; game.relight(floor.rooms, floor); this.screens(); floor.things?.relight() } } }).catch(e => game.note('visit ' + e.message)); // offices without light open one after another
   }
@@ -164,7 +165,7 @@ export class Online {
     const { team, floor, crew, decor } = this.game, projects = team.projects.filter(p => floor.offices.has(p.id) || floor.closed.has(p.id)), slot = new Map(projects.filter(p => !p.hidden && floor.offices.has(p.id)).map(p => [p.id, p.slot])), place = r => r.role === 'chief' ? -1 : slot.get(r.project);
     // an office that was drawn from the words of the owner shows its topic, so a guest gets a plain one with the same desks and colors
     const room = ({ kind = 'studio', accent, floor: ground, design: d }) => { if (d) { kind = Object.keys(kinds).reverse().find(k => kinds[k].desks === d.desks) ?? 'studio'; accent ??= d.accent; ground ??= d.floor } return { kind, ...(accent ? { accent } : {}), ...(ground ? { floor: ground } : {}) } };
-    return { offices: projects.map(p => slot.has(p.id) ? { slot: p.slot, hidden: false, ...room(p) } : { slot: p.slot, hidden: true }), workers: crew.staff.people.filter(p => place(p.record) !== undefined).slice(0, 200).map(p => ({ n: this.number(p), slot: place(p.record), desk: crew.deskOf(p.record), look: lookFor(p.record.answers) })), things: decor.list.map(t => t.record).filter(t => t.room === 'boss' || t.room === 'hall' || slot.has(t.room)).map(({ kind, room, color = 0, x, y, z, turn }) => ({ kind, slot: room === 'boss' ? -1 : room === 'hall' ? -2 : slot.get(room), color, x, y, z, turn: tidy(angle(turn)) })) };
+    return { offices: projects.map(p => slot.has(p.id) ? { slot: p.slot, hidden: false, ...room(p), ...(floor.offices.get(p.id).desks > FEW ? { desks: floor.offices.get(p.id).desks } : {}) } : { slot: p.slot, hidden: true }), workers: crew.staff.people.filter(p => place(p.record) !== undefined).slice(0, 200).map(p => ({ n: this.number(p), slot: place(p.record), desk: crew.deskOf(p.record), look: lookFor(p.record.answers) })), things: decor.list.map(t => t.record).filter(t => t.room === 'boss' || t.room === 'hall' || slot.has(t.room)).map(({ kind, room, color = 0, x, y, z, turn }) => ({ kind, slot: room === 'boss' ? -1 : room === 'hall' ? -2 : slot.get(room), color, x, y, z, turn: tidy(angle(turn)) })) };
   }
   number(p) { if (!this.numbers.has(p.record)) this.numbers.set(p.record, this.numbers.size % 999); return this.numbers.get(p.record) }
   sendPlan(to) { this.send('plan', { to, ...this.planOf() }) }
@@ -188,7 +189,7 @@ export class Online {
   update(dt) {
     this.saidFor = Math.max(0, this.saidFor - dt); const { game } = this; if (!this.on) return; this.step(dt); this.voice.update(dt); for (const g of this.people.values()) g.update(dt, game.here, game.you.eye); this.visit?.update(dt);
     if (this.fresh && (this.fresh -= dt) <= 0) { this.fresh = 0; this.sent.clear(); for (const id of this.visitors) this.sendPlan(id) }
-    if (this.visitors.size && (this.steps = (this.steps ?? 0) - dt) <= 0) { this.steps = .2; const count = game.crew.staff.people.length; if (count !== this.count) { if (this.count !== undefined) this.changed(); this.count = count } const list = []; for (const p of game.crew.staff.people) { const n = this.number(p), { x, z } = p.group.position, pose = p.pose === 'ask' ? 'explain' : poses.has(p.pose) ? p.pose : 'stand', one = { n, x: tidy(x), z: tidy(z), turn: tidy(angle(p.group.rotation.y)), pose }, key = JSON.stringify(one), hidden = p.record.project && game.team.projects.find(q => q.id === p.record.project)?.hidden; if (!hidden && this.sent.get(n) !== key) { this.sent.set(n, key); list.push(one) } } if (list.length) this.send('crew', { list }) }
+    if (this.visitors.size && (this.steps = (this.steps ?? 0) - dt) <= 0) { this.steps = .2; const count = `${game.crew.staff.people.length} ${[...game.floor.offices.values()].map(r => r.world.id)}`; if (count !== this.count) { if (this.count !== undefined) this.changed(); this.count = count } const list = []; for (const p of game.crew.staff.people) { const n = this.number(p), { x, z } = p.group.position, pose = p.pose === 'ask' ? 'explain' : poses.has(p.pose) ? p.pose : 'stand', one = { n, x: tidy(x), z: tidy(z), turn: tidy(angle(p.group.rotation.y)), pose }, key = JSON.stringify(one), hidden = p.record.project && game.team.projects.find(q => q.id === p.record.project)?.hidden; if (!hidden && this.sent.get(n) !== key) { this.sent.set(n, key); list.push(one) } } if (list.length) this.send('crew', { list }) }
   }
   /** The small pictures for the reflections are taken without people. */
   shown(yes) { for (const g of [...this.people.values(), ...(this.visit?.workers.values() ?? [])]) { g.person.group.visible = yes && !g.hidden; if (g.tag) g.tag.visible = g.dot.visible = false } }

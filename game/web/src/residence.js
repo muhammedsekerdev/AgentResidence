@@ -7,6 +7,7 @@ import { canvasOf } from './materials.js';
 import { buildBoss, buildHall, PITCH, WIDE } from './shared.js';
 import { ground, lockFor, setSolids, useGround } from './walk.js';
 import { readPictures } from './design.js';
+import { FEW } from './team.js';
 import { T } from './words.js';
 
 const SLOTS = [['N', 0], ['N', -1], ['N', 1], ['S', -1]]; for (let i = 2; i < 17; i++) SLOTS.push(['N', -i], ['N', i], ['S', -i], ['S', i]);
@@ -24,12 +25,17 @@ export class Residence {
     const must = all.filter((r, i) => !ready[i] && (how.all || r === this.boss)); for (const [i, r] of must.entries()) await this.light.prepare(r, near(r), t => step((i + t) / must.length), how);
     const later = []; for (const [i, [p, r]] of offices.entries()) if (ready[i + 2] || how.all) this.offices.set(p.id, r); else { later.push(p); this.close(p); r.dispose() } this.edges = columns.join(); this.collect(); for (const r of this.rooms) this.scene.add(r.world, r.roof); return later;
   }
-  /** Builds new offices while the game goes on. First the corridor gets their places, then one office after another opens. */
+  /** Does this office have a desk for everybody? */
+  enough(p) { return this.offices.get(p.id)?.desks >= (p.desks ?? FEW) }
+  /**
+   * Builds new offices while the game goes on. First the corridor gets their places, then one office after another opens.
+   * An office that needs more desks is built again in the same way: the old room stays open until the new one is ready.
+   */
   async grow(fresh, projects, rules, how, on) {
-    await Promise.all(projects.map(p => readPictures(p.design))); const columns = this.columns(projects), far = p => Math.abs(SLOTS[p.slot][1]), old = (this.edges ?? '').split(',').map(Math.abs), again = this.edges === columns.join() ? [] : projects.filter(p => !fresh.includes(p) && this.offices.has(p.id) && far(p) === Math.max(...old)), made = new Map();
-    for (const p of [...fresh, ...again]) { await pause(); made.set(p, this.office(p, columns)) } await pause(); const hall = this.corridor(projects, columns, rules); await this.light.prepare(hall, [this.boss, ...projects.map(p => made.get(p) ?? this.offices.get(p.id)).filter(Boolean)], t => on.step(null, t), how);
-    this.hall.dispose(); this.hall = hall; this.scene.add(hall.world, hall.roof); this.edges = columns.join(); for (const p of fresh) this.close(p); this.collect(); await on.hall?.();
-    for (const [p, room] of made) { await this.light.prepare(room, [hall], t => { this.progress(p, t); on.step(p, t) }, how); const before = this.offices.get(p.id); this.offices.set(p.id, room); this.scene.add(room.world, room.roof); before?.dispose(); this.reopen(p); this.collect(); await on.ready(p, room, !!before) }
+    await Promise.all(projects.map(p => readPictures(p.design))); const columns = this.columns(projects), far = p => Math.abs(SLOTS[p.slot][1]), old = (this.edges ?? '').split(',').map(Math.abs), same = this.edges === columns.join() && fresh.every(p => this.offices.has(p.id)), again = this.edges === columns.join() ? [] : projects.filter(p => !fresh.includes(p) && this.offices.has(p.id) && far(p) === Math.max(...old)), made = new Map();
+    for (const p of [...fresh, ...again]) { await pause(); made.set(p, this.office(p, columns)) } await pause(); if (!same) { const hall = this.corridor(projects, columns, rules); await this.light.prepare(hall, [this.boss, ...projects.map(p => made.get(p) ?? this.offices.get(p.id)).filter(Boolean)], t => on.step(null, t), how);
+    this.hall.dispose(); this.hall = hall; this.scene.add(hall.world, hall.roof); this.edges = columns.join(); for (const p of fresh) if (!this.offices.has(p.id)) this.close(p); this.collect(); await on.hall?.() }
+    for (let [p, room] of made) { if (room.desks < (p.desks ?? FEW)) { room.dispose(); await pause(); room = this.office(p, columns) } await this.light.prepare(room, [this.hall], t => { this.progress(p, t); on.step(p, t) }, how); const before = this.offices.get(p.id); this.offices.set(p.id, room); this.scene.add(room.world, room.roof); before?.dispose(); this.reopen(p); this.collect(); await on.ready(p, room, before) }
   }
 
   // ---------- "bakım çalışması": an office that is not ready yet ----------

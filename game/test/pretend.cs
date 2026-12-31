@@ -11,6 +11,14 @@ using System.Text.Json.Nodes;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 if (args is ["auth", ..]) { Console.WriteLine("""{"loggedIn":true}"""); return 0; }
+// Like the real one, it has a list of all sessions with a running process. "hold <session>" is a quiet window somewhere else.
+var book = Path.Combine(AppContext.BaseDirectory, "open"); Directory.CreateDirectory(book);
+var page = Path.Combine(book, Environment.ProcessId + ".json");
+void Register(string id) => File.WriteAllText(page, new JsonObject { ["pid"] = Environment.ProcessId, ["cwd"] = Environment.CurrentDirectory, ["kind"] = "interactive", ["startedAt"] = DateTimeOffset.Now.ToUnixTimeMilliseconds(), ["sessionId"] = id, ["name"] = "made up", ["status"] = "idle" }.ToJsonString());
+bool Runs(string file) { try { using var p = System.Diagnostics.Process.GetProcessById(int.Parse(Path.GetFileNameWithoutExtension(file))); return !p.HasExited; } catch (ArgumentException) { File.Delete(file); return false; } }
+JsonNode? Read(string file) { try { return JsonNode.Parse(File.ReadAllText(file)); } catch (Exception e) when (e is IOException or JsonException) { return null; } }
+if (args is ["agents", ..]) { if (File.Exists(Path.Combine(book, "BROKEN"))) { Console.Error.WriteLine("error: unknown option '--json'"); return 1; } Console.WriteLine(new JsonArray([.. Directory.GetFiles(book, "*.json").Where(Runs).Select(Read).OfType<JsonNode>()]).ToJsonString()); return 0; }
+if (args is ["hold", var kept]) { Register(kept); while (File.Exists(page)) await Task.Delay(200); return 0; }
 string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
 
 if (Value("--output-format") == "json") // the drawing of an office
@@ -43,6 +51,7 @@ await Desk("initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" });
 var cost = args.Contains("--resume") ? 0.10 : 0;
 var tools = (await Desk("tools/list", []))["tools"]!.AsArray();
 var session = (args.Contains("--fork-session") ? null : Value("--resume")) ?? Guid.NewGuid().ToString();
+Register(session); AppDomain.CurrentDomain.ProcessExit += (_, _) => File.Delete(page);
 void Say(JsonObject line) { line["session_id"] = session; Console.WriteLine(line.ToJsonString()); Console.Out.Flush(); }
 void Speak(string text) => Say(new JsonObject { ["type"] = "assistant", ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) } });
 void Did(string tool, JsonObject input, JsonNode result, bool error = false)
@@ -58,6 +67,9 @@ while (await Console.In.ReadLineAsync() is { } line)
     Say(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["cwd"] = Environment.CurrentDirectory });
     Say(new JsonObject { ["type"] = "rate_limit_event", ["rate_limit_info"] = new JsonObject { ["unifiedWindows"] = new JsonObject { ["five_hour"] = new JsonObject { ["utilization"] = 0.45, ["resetsAt"] = DateTimeOffset.Now.AddHours(2).ToUnixTimeSeconds() }, ["seven_day"] = new JsonObject { ["utilization"] = 0.13, ["resetsAt"] = DateTimeOffset.Now.AddDays(4).ToUnixTimeSeconds() } } } });
     var last = $"You said: {text}";
+    text = text.Split("\n\nReports of the projects")[0]; // a report can have the same words, but it is not an order
+    if (text.Contains("BLIND")) File.WriteAllText(Path.Combine(book, "BROKEN"), "");
+    if (text.Contains("SHUT ")) foreach (var f in Directory.GetFiles(book, "*.json").Where(f => (string?)Read(f)?["sessionId"] == text.Split("SHUT ")[1][..36])) File.Delete(f); // the other window closes
     if (text.Contains("CRASH")) { Console.Error.WriteLine("made-up error"); return 1; }
     if (text.Contains("SLEEP")) await Task.Delay(600000);
     if (text.Contains("WHO")) last = $"resumed {args.Contains("--resume")}, mode {Value("--permission-mode")}, tools {tools.Count}, folder {Environment.CurrentDirectory}, name {Value("--name")}, forked {args.Contains("--fork-session")}, about {Value("--append-system-prompt")}";
@@ -67,6 +79,7 @@ while (await Console.In.ReadLineAsync() is { } line)
         var answer = await Ask("mcp__residence__change_rules", input);
         last = (string?)answer["behavior"] == "allow" ? await Tool("change_rules", input) : $"Not allowed: {answer["message"]}";
     }
+    if (text.StartsWith("TELL ") && tools.Count > 1) last = await Tool("give_task", new JsonObject { ["to"] = text[5..].Split('\n')[0], ["task"] = "made-up task" });
     if (text.Contains("SHARE") && tools.Count > 1)
     {
         var team = tools[1]!["inputSchema"]!["properties"]!["to"]!["enum"]!.AsArray().Select(n => (string)n!).ToArray();
