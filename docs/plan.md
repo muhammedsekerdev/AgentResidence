@@ -32,6 +32,7 @@
 - **Your room** is for the whole residence. The head coordinator works there, and there is a tall mirror.
 - **New people** get ready behind the door of the break room. The sign shows the name. Then they walk to their desk.
 - **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens. In your chair the mouse turns your head too: look at the computer or the television and click. E or W A S D gets you up.
+- **The mouse pointer** is drawn for the game, see `cursors.css`. Web pages in the computer and the television keep their own.
 - **Kitchen** in the corridor, with a double teapot and thin tea glasses.
 - **Tea.** Take a glass in the kitchen with F. Walk slowly: running and jumping spill it. A left click throws the glass. It breaks, and a person who is hit shouts. Wet places and broken glass go away by themselves.
 - **Talks from Claude Code** can become agents, with their title, their memory and their old messages. The list also shows the talks of the folders inside your project and of the folder around it, see [connection.md](connection.md). New agents are possible too. You can change the look, the clothes and the job of everybody later.
