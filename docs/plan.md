@@ -34,6 +34,10 @@
 - **Rules.** Press F at the white board, or write "kural ekle: ..." or "kural sil: 2" to a coordinator.
 - **Names.** Come near to somebody and you see the name and the job.
 - **The time outside** is the real time in Central Europe, with the sun where it is at that hour. You can also choose day, evening or night.
+- **Your own things.** Press B and put sixteen kinds of things where you want: televisions, sofas, shelves, plants, tea tables and more. Doors, desks and ways stay free. See `things.js`.
+- **The slap.** Q slaps the person in front of you. In the team list you can let one person slap another, or you. Who slaps and has no work takes a break of one minute. Work goes on.
+- **Crouching.** Ctrl. A crouched jump is faster, and you turn quicker in the air.
+- **The online building.** Meet other people in a square, take the lift, knock, visit an office, talk with C. Nobody sees your work. It runs on one computer for now. See [online.md](online.md).
 - **Turkish and English.** All words are in one file, `words.js`.
 
 ## First version
@@ -57,7 +61,9 @@ Ideas that would make the game more useful than a list of sessions:
 - **Morning meeting with real news.** The coordinators come one after another and say what was finished yesterday, what is open, and what they need from you.
 - **A shelf for finished work.** Every finished job is a box. Open it to see the changed code and the pictures, and send it back if you do not like it.
 
-Later: a "do not disturb" sign, a file in the hand of the person who asks, a knock on the door, a red light at the desk after an error, sounds, moving furniture, answers for sessions from other places, your own VRM character.
+Later in the online building, not started: a real server, a way to report somebody and a list of bad words, games in the office such as table football and a console with a free kick contest, a shared tea break on the terrace, and a hall for a "demo day" where every company shows something that it chose itself.
+
+Later: a "do not disturb" sign, a file in the hand of the person who asks, a knock on the door, a red light at the desk after an error, sounds, answers for sessions from other places, your own VRM character.
 
 ## Why not Unity
 

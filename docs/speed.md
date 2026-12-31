@@ -40,9 +40,15 @@ For more rooms: use simpler people when they are far away.
 
 ## The program
 
-One `.exe` of 57 MB, with .NET and all files inside. Our art is 4.6 MB of it. Bigger art files make it bigger by almost their full size, because pictures are already compressed.
+One `.exe` of 74 MB, with .NET and all files inside. The light of the rooms is 28 MB of it, and 10 MB of that is the online building. Bigger art files make it bigger by almost their full size, because pictures are already compressed.
 
 From start to the first picture: 7 to 8 seconds the first time, about 4 seconds later. More than half of this is the browser part of Windows.
+
+## The online building
+
+Measured on 2026-12-31 in 1920x1080 on low, without a limit, while other programs used 76% of the processor: the square 957 frames a second on the RTX 5060 laptop and 159 on the Intel card, the entrance hall 1,065 and 209, the lift 947 and 230. A visited floor is drawn like your own. We did not measure a square full of people, and nothing on a GTX 1050 Ti.
+
+The light of the square, the entrance and the lift adds 10 MB to the program.
 
 ## How to measure again
 
