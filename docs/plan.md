@@ -6,7 +6,7 @@
 - You walk around in first person. Each project has its own office room, and all rooms are in one residence.
 - Speed is more important than effects. The target is a GTX 1050 Ti with 300 frames a second. See [speed.md](speed.md).
 - The look is anime people in an office that feels real.
-- Sessions that were opened outside the app are only shown, as "working outside". Hooks are a separate question for later.
+- An agent can be a talk that you already have in Claude Code. The game and Claude Code use the same talk. Hooks are a separate question for later.
 - The manager talks with ready sentences. A model runs only when you write, or when you press "Özet ver" (give a summary).
 - The app never says yes to a permission request. It shows all details and you decide.
 
@@ -28,6 +28,12 @@
 - **New people** get ready behind the door of the break room. The sign shows the name. Then they walk to their desk.
 - **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens.
 - **Kitchen** in the corridor, with a double teapot and thin tea glasses.
+- **Tea.** Take a glass in the kitchen with F. Walk slowly: running and jumping spill it. A left click throws the glass. It breaks, and a person who is hit shouts. Wet places and broken glass go away by themselves.
+- **Talks from Claude Code** can become agents, with their title, their memory and their old messages. New agents are possible too. You can change the look, the clothes and the job of everybody later.
+- **An office from your words.** Do not choose a topic, just describe the project: Claude makes a plan for the room and the game builds it.
+- **Rules.** Press F at the white board, or write "kural ekle: ..." or "kural sil: 2" to a coordinator.
+- **Names.** Come near to somebody and you see the name and the job.
+- **The time outside** is the real time in Central Europe, with the sun where it is at that hour. You can also choose day, evening or night.
 - **Turkish and English.** All words are in one file, `words.js`.
 
 ## First version

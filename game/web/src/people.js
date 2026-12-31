@@ -375,7 +375,8 @@ function target(p) {
     const type = p.pose === 'type', tap = type ? s(t * 17) * .035 : 0, tap2 = type ? s(t * 13 + 1) * .035 : 0; Object.assign(a, { y: .505 / p.size - .93, z: -.02, legLX: -1.5, legRX: -1.5, legLZ: .07, legRZ: -.07, kneeL: 1.48, kneeR: 1.44, spineX: type ? .1 : -.06, headX: type ? .1 : .02, armLX: type ? -.74 : -.7, armRX: type ? -.74 : -.7, elbowL: type ? -1.08 + tap : -.95, elbowR: type ? -1.08 + tap2 : -.95, armLZ: .1, armRZ: -.1, armLY: type ? -.24 : -.36, armRY: type ? .24 : .36, handL: type ? .24 : .3, handR: type ? .24 : .3, headY: type ? s(t * .45) * .14 : 0 });
   } else if (p.pose === 'ask') Object.assign(a, { armRX: -.78 + s(t * 2.2) * .04, elbowR: -1.35 + s(t * 2.9) * .07, armRY: .35, armRZ: -.12, handR: -.2, spineX: .07, headZ: .05, headX: .02 });
   else if (p.pose === 'explain') Object.assign(a, { armLX: -.4 + s(t * 1.9) * .13, elbowL: -1.35 + s(t * 2.6) * .18, armRX: -.34 + s(t * 1.7 + 1) * .1, elbowR: -1.28 + s(t * 2.2 + 2) * .16, armLY: -.12, armRY: .12, armLZ: .14, armRZ: -.14, headX: s(t * 2.4) * .035, headZ: s(t * 1.1) * .03 });
-  const wide = Math.max(0, (p.look.girth ?? 1) - 1) * .75; a.armLZ += wide; a.armRZ -= wide; return a;
+  const wide = Math.max(0, (p.look.girth ?? 1) - 1) * .75; a.armLZ += wide; a.armRZ -= wide;
+  if (p.hurt > 0) { const k = Math.min(1, p.hurt * 1.5), q = s(t * 23) * .16; for (const [key, v] of Object.entries({ armLX: -1.9 + q, armRX: -1.9 - q, elbowL: -1.5 - q, elbowR: -1.5 + q, armLZ: .5, armRZ: -.5, headX: -.32, headZ: q * .7, spineX: -.12 })) a[key] += (v - a[key]) * k; if (p.pose === 'stand') a.y += Math.abs(s(t * 13)) * .05 } return a;
 }
 const spot = new THREE.Vector3();
 function animate(p, dt, eye) {

@@ -22,6 +22,8 @@ sealed class Agents : IDisposable
     readonly ProcessGroup group = new();
     readonly Dictionary<string, Worker> workers = [];
     readonly List<(string Id, JsonElement Order)> waiting = [];
+    readonly Dictionary<string, Shared> shared = [];     // talks that Claude itself may use at the same time
+    readonly System.Windows.Forms.Timer look = new() { Interval = 3000 };
     readonly System.Windows.Forms.Timer clock = new() { Interval = 15000 };
 
     public Agents(string home, string? program, Action<object> tell)
@@ -29,9 +31,11 @@ sealed class Agents : IDisposable
         this.home = home;
         this.tell = tell;
         this.program = program ?? Find();
-        desk = new Desk((id, ask) => Post(id, new { ask }), (id, gone) => Post(id, new { gone }), (id, task) => Post(id, new { task }));
+        desk = new Desk((id, ask) => Post(id, new { ask }), (id, gone) => Post(id, new { gone }), (id, task) => Post(id, new { task }), (id, rules) => Post(id, new { rules }));
         clock.Tick += (_, _) => { foreach (var w in workers.Values.Where(w => !w.Busy && DateTime.UtcNow - w.Last > Rest).ToArray()) Close(w); };
         clock.Start();
+        look.Tick += (_, _) => LookAsync();
+        look.Start();
     }
 
     public int Working => workers.Values.Count(w => w.Busy);
@@ -63,6 +67,23 @@ sealed class Agents : IDisposable
         return new { found = true, signedIn };
     }
 
+    /// <summary>One question without tools, for the drawing of an office. It starts outside every project and leaves no talk behind.</summary>
+    public async Task<string?> OnceAsync(string system, string text)
+    {
+        if (program is null) return null;
+        try
+        {
+            using var process = Process.Start(Info(home, ["-p", "--output-format", "json", "--model", "sonnet", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--system-prompt", system]))!;
+            group.Add(process);
+            var errors = ReadEndAsync(process.StandardError);
+            await process.StandardInput.WriteAsync(text);
+            process.StandardInput.Close();
+            try { return await process.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromMinutes(6)); }
+            catch (TimeoutException) { process.Kill(entireProcessTree: true); return null; }
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return null; }
+    }
+
     /// <summary>What Claude Code would load from a project folder without a question. The person sees this list before the first start.</summary>
     public static string[] Loads(string folder) =>
         [.. new[] { "CLAUDE.md", @".claude\settings.json", @".claude\settings.local.json", ".mcp.json" }.Where(f => File.Exists(Path.Combine(folder, f)))];
@@ -88,14 +109,80 @@ sealed class Agents : IDisposable
         switch (m.GetProperty("act").GetString())
         {
             case "say": Say(id, m); break;
+            case "watch": Watch(m); break;
             case "answer": desk.Answer(id, m); break;
             case "stop": Stop(id); break;
         }
     }
 
+    // ---------- one talk, two places: this game and Claude ----------
+
+    /// <summary>The game says which talks its people have. We look at their files, so both sides know the same.</summary>
+    void Watch(JsonElement m)
+    {
+        var now = m.GetProperty("talks").EnumerateArray().ToDictionary(t => t.GetProperty("id").GetString()!, t => t.GetProperty("session").GetString()!);
+        foreach (var id in shared.Keys.Where(id => now.GetValueOrDefault(id) != shared[id].Session).ToArray()) shared.Remove(id);
+        foreach (var (id, session) in now) if (!shared.ContainsKey(id)) shared[id] = new(session);
+    }
+
+    bool looking;
+    async void LookAsync()
+    {
+        if (looking) return;
+        looking = true;
+        try
+        {
+            foreach (var (id, s) in shared.ToArray())
+            {
+                if (workers.TryGetValue(id, out var w) && w.Busy) { s.Size = -1; continue; } // we do this work ourselves and hear everything
+                var past = await Task.Run(() =>
+                {
+                    s.File ??= Projects.FileOf(s.Session);
+                    if (s.File is null) return null;
+                    s.File.Refresh();
+                    return s.File.Exists && (s.File.Length != s.Size || s.Open) ? Projects.Read(s.File, 1, 1_500_000) : null;
+                });
+                if (past is null || shared.GetValueOrDefault(id) != s || workers.TryGetValue(id, out w) && w.Busy) continue;
+                var (first, before, ours) = (s.Size < 0, s.Open, past.last <= s.Ended.AddSeconds(2));
+                (s.Size, s.Open, s.Last) = (past.size, past.open && !ours, past.last);
+                // Claude wrote more to this talk: a process that is still open does not know that.
+                if (!ours && w is not null && past.last > w.Last.AddSeconds(2)) Close(w);
+                if (s.Open != before || !ours && !first) Post(id, new { outside = new { s.Open, said = past.said.LastOrDefault() } });
+            }
+            foreach (var (id, order) in held.ToArray())
+                if (shared.GetValueOrDefault(id) is not { Open: true }) { held.Remove((id, order)); Say(id, order); }
+        }
+        finally { looking = false; }
+    }
+
+    readonly List<(string Id, JsonElement Order)> held = [];
+
+    sealed class Shared(string session)
+    {
+        public string Session => session;
+        public FileInfo? File;
+        public long Size = -1;
+        public bool Open;
+        public DateTime Last, Ended; // the last message, and the last moment when we wrote here ourselves
+    }
+
+    /// <summary>Is somebody working on this talk in Claude right now? Two programs must not write to one talk at the same time.</summary>
+    bool Taken(string id, string session)
+    {
+        if (workers.TryGetValue(id, out var w) && w.Busy || Projects.FileOf(session) is not { } file || Projects.Read(file, 1, 1_500_000) is not { } past) return false;
+        var s = shared.GetValueOrDefault(id);
+        if (s is null || s.Session != session) shared[id] = s = new(session) { File = file };
+        var ours = past.last <= s.Ended.AddSeconds(2);
+        if (w is not null && !ours && past.last > w.Last.AddSeconds(2)) Close(w);
+        return s.Open = past.open && !ours;
+    }
+
     void Say(string id, JsonElement m)
     {
         if (program is null) { Post(id, new { failed = "missing" }); return; }
+        if (Text(m, "session") is { Length: > 0 } talk && !Yes(m, "now") && Taken(id, talk)) { held.Add((id, m.Clone())); Post(id, new { held = true }); return; }
+        // Another job, other rules: the same talk goes on in a new process that knows them.
+        if (Yes(m, "fresh") && workers.TryGetValue(id, out var old) && !old.Busy) Close(old);
         if (!workers.TryGetValue(id, out var w))
         {
             if (workers.Count >= AtTheSameTime && workers.Values.Where(w => !w.Busy).MinBy(w => w.Last) is { } free) Close(free);
@@ -111,11 +198,13 @@ sealed class Agents : IDisposable
         _ = w.WriteAsync(line);
     }
 
+    static bool Yes(JsonElement m, string name) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    static string[] List(JsonElement m, string name) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? [.. v.EnumerateArray().Select(t => t.GetString()!)] : [];
     static string Text(JsonElement m, string name) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
 
     Worker Open(string id, string folder, JsonElement m)
     {
-        var key = desk.Open(id, m.TryGetProperty("team", out var team) && team.ValueKind == JsonValueKind.Array ? [.. team.EnumerateArray().Select(t => t.GetString()!)] : []);
+        var key = desk.Open(id, List(m, "team"), List(m, "boards"));
         List<string> arguments = [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--permission-mode", "manual", "--permission-prompt-tool", "mcp__residence__ask",
@@ -124,8 +213,13 @@ sealed class Agents : IDisposable
         if (Text(m, "name") is { Length: > 0 } name) arguments.AddRange(["--name", name]);
         if (Text(m, "model") is { Length: > 0 } model) arguments.AddRange(["--model", model]);
         // Giving a task to a colleague is a message inside the game, so it needs no question.
-        if (team.ValueKind == JsonValueKind.Array) arguments.AddRange(["--allowedTools", "mcp__residence__give_task"]);
-        if (Text(m, "session") is { Length: > 0 } session) arguments.AddRange(["--resume", session]);
+        if (List(m, "team").Length > 0) arguments.AddRange(["--allowedTools", "mcp__residence__give_task"]);
+        if (Text(m, "session") is { Length: > 0 } session)
+        {
+            arguments.AddRange(["--resume", session]);
+            // What this talk cost before is not the cost of the game.
+            if (Projects.Read(Projects.FileOf(session), 1, 1_500_000)?.cost is { } cost) Post(id, new { spent = cost });
+        }
         var info = Info(folder, arguments);
         info.Environment["RESIDENCE_KEY"] = key;
         // You may take hours to answer: no limit for a silent line, and the question never goes to the background.
@@ -151,6 +245,7 @@ sealed class Agents : IDisposable
                 w.Last = DateTime.UtcNow;
                 var kind = (string?)message["type"];
                 if (kind == "result") w.Turns = Math.Max(0, w.Turns - 1);
+                if (shared.TryGetValue(w.Id, out var s)) s.Ended = w.Last;
                 if (kind is "system" or "assistant" or "user" or "result" or "rate_limit_event") Post(w.Id, new { line = message });
                 if (!w.Busy && waiting.Count > 0) Close(w); // somebody waits for this place
             }
@@ -175,6 +270,8 @@ sealed class Agents : IDisposable
     void Stop(string id)
     {
         waiting.RemoveAll(w => w.Id == id);
+        held.RemoveAll(w => w.Id == id);
+        if (workers.ContainsKey(id) && shared.TryGetValue(id, out var s)) s.Ended = DateTime.UtcNow.AddSeconds(3);
         if (workers.TryGetValue(id, out var w)) { w.Closing = true; workers.Remove(id); desk.Close(w.Key); w.Kill(); }
         Post(id, new { stopped = true });
     }
@@ -190,6 +287,7 @@ sealed class Agents : IDisposable
     public void Dispose()
     {
         clock.Dispose();
+        look.Dispose();
         foreach (var w in workers.Values.ToArray()) { w.Closing = true; w.Leave(); }
         group.Dispose(); // Windows closes everything that is still open
         desk.Dispose();

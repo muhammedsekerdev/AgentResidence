@@ -6,12 +6,15 @@ import { Light, STREET } from './light.js';
 import { useGround } from './walk.js';
 import { Online } from './online.js';
 import { Residence } from './residence.js';
+import { clockAt, EUROPE, here, mixAt } from './sun.js';
 import { Team } from './team.js';
 import { Crew, STUDIO } from './crew.js';
 import { You } from './you.js';
 import { Mirror } from './mirror.js';
 import { Gadgets } from './gadgets.js';
 import { Decor } from './things.js';
+import { Sound } from './sound.js';
+import { Tea } from './tea.js';
 import { lang, speak, T } from './words.js';
 
 const ask = new URLSearchParams(location.search), host = window.chrome?.webview, wait = ms => new Promise(r => setTimeout(r, ms));
@@ -22,7 +25,7 @@ addEventListener('error', e => broke(e.error?.stack ?? e.message)); addEventList
 for (const kind of ['warn', 'error']) { const old = console[kind]; console[kind] = (...a) => { old(...a); tell({ type: 'log', text: kind + ' ' + a.map(x => x?.message ?? x).join(' ').slice(0, 600) }) } }
 const send = (type, name, bytes) => tell({ type, name, data: bytes.toBase64?.() ?? btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')) });
 
-const state = { lang, view: ask.get('view') ?? 'desk', time: ask.get('time') ?? 'day', quality: ask.get('quality') ?? localStorage.quality ?? 'medium' };
+const state = { lang, view: ask.get('view') ?? 'desk', time: ask.get('time') ?? (testing ? 'day' : 'real'), quality: ask.get('quality') ?? localStorage.quality ?? 'medium' };
 const began = performance.now(); document.documentElement.lang = lang; for (const e of document.querySelectorAll('nav button, #help')) e.textContent = T(e.textContent); document.getElementById('maker').setAttribute('aria-label', T('Kişi'));
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: ask.has('webgl') });
 renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; document.body.prepend(renderer.domElement); // our materials make the screen colors themselves
@@ -52,14 +55,22 @@ function resize() { camera.aspect = innerWidth / innerHeight; game.aside(); rend
 /** While the questions are open, the middle of the picture moves to the free part of the window. */
 game.aside = () => { const w = crew?.maker.open ? Math.min(430, innerWidth / 2) : 0; if (w) camera.setViewOffset(innerWidth, innerHeight, w / 2, 0, innerWidth, innerHeight); else camera.clearViewOffset(); camera.updateProjectionMatrix() };
 /** The sun, the lamps, the pictures on the walls and the reflections. */
-game.relight = (only = game.here.rooms, place = game.here) => { place.lit = state.time; const people = [...crew.staff.people, ...(crew.preview ? [crew.preview] : [])], shown = people.map(p => p.group.visible); light.set(state.time, place.rooms); for (const p of people) p.group.visible = false; mirror.mesh.visible = false; place.show(camera, true); for (const c of place.closed?.values() ?? []) c.group.visible = false; place.roof(true); game.online?.shown(false); light.reflect(scene, only); mirror.mesh.visible = true; people.forEach((p, i) => { p.group.visible = shown[i]; crew.lightUp(p, 9) }); game.online?.shown(true); (place === floor ? game.decor : place.things)?.relight(); if (place !== game.here) place.hide() };
+game.relight = (only = game.here.rooms, place = game.here) => { place.lit = JSON.stringify(game.mix()); const people = [...crew.staff.people, ...(crew.preview ? [crew.preview] : [])], shown = people.map(p => p.group.visible); light.set(game.mix(), place.rooms); for (const r of only) r.mirrored = light.now; for (const p of people) p.group.visible = false; mirror.mesh.visible = false; place.show(camera, true); for (const c of place.closed?.values() ?? []) c.group.visible = false; place.roof(true); game.online?.shown(false); light.reflect(scene, only); mirror.mesh.visible = true; people.forEach((p, i) => { p.group.visible = shown[i]; crew.lightUp(p, 9) }); game.online?.shown(true); (place === floor ? game.decor : place.things)?.relight(); if (place !== game.here) place.hide() };
 /** You are now in another place: your floor, the square, the lift, or the floor of somebody else. */
-game.enter = (place, x, z, turn) => { const old = game.here; if (old !== place) { old.hide(); game.here = place; floor.away = place !== floor; useGround(place.ground); city.group.position.y = place.low ? STREET : 0; if (place.lit !== state.time) game.relight(place.rooms, place) } you.getUp(); you.put(x, z, turn, -.03); you.body.y = you.body.vy = 0; you.eye.y = you.height = you.tall };
-game.setTime = name => { state.time = name; game.relight(); mark() };
+game.enter = (place, x, z, turn) => { const old = game.here; if (old !== place) { old.hide(); game.here = place; floor.away = place !== floor; useGround(place.ground); city.group.position.y = place.low ? STREET : 0; if (place.lit !== JSON.stringify(game.mix())) game.relight(place.rooms, place); game.tea.leave() } you.getUp(); you.put(x, z, turn, -.03); you.body.y = you.body.vy = 0; you.eye.y = you.height = you.tall };
+game.setTime = name => { if (name === 'real' && state.time === 'real') localStorage.zone = zone() === EUROPE ? here : EUROPE; state.time = name; game.relight(); game.showClock(); mark() };
+/** The outside has the real time. Central Europe is the start, a second click on the clock takes the clock of the computer. */
+const zone = game.zone = () => localStorage.zone || EUROPE; game.date = () => ask.has('clock') ? new Date(ask.get('clock')) : new Date(); game.mix = () => state.time === 'real' ? mixAt(game.date(), zone()) : { [state.time]: 1 };
+game.showClock = () => { const b = document.querySelector('[data-do="time:real"]'), europe = zone() === EUROPE; b.textContent = `${europe ? T('Avrupa') : T('Bilgisayar')} ${clockAt(game.date(), zone(), lang)}`; b.title = here === EUROPE ? '' : europe ? T('Bilgisayarının saati için bir daha bas') : T('Avrupa saati için bir daha bas') };
+/** The light goes on in small steps. The reflections need more time, so one room gets them in one step. */
+game.goOn = () => {
+  game.showClock(); if (state.time !== 'real') return; const next = game.mix(), far = (a, b) => Math.max(...[...new Set([...Object.keys(a), ...Object.keys(b)])].map(k => Math.abs((a[k] ?? 0) - (b[k] ?? 0)))); if (far(next, light.now) > .015) light.set(next, game.here.rooms);
+  const least = Object.keys(next).length > 1 ? .12 : .015, room = game.here.rooms.find(r => far(r.mirrored ?? {}, next) > least); if (room) game.relight([room]);
+}; if (!testing) setInterval(game.goOn, 5000);
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
-const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') && ask.get('bake') !== 'plaza' ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
-const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); const decor = game.decor = new Decor(game), online = game.online = new Online(game); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
+const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') && ask.get('bake') !== 'plaza' ? { rays: +(ask.get('rays') ?? 96), fresh: !ask.has('missing'), keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
+game.sound = new Sound(game); const tea = game.tea = new Tea(game); const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); const decor = game.decor = new Decor(game), online = game.online = new Online(game); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
 
 // ---------- how many pictures in a second ----------
 const rateBox = document.getElementById('rate'), meter = { since: 0, n: 0, slow: 0, last: 0 };
@@ -73,14 +84,14 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - last)); last = t; const ease = 1 - Math.exp(-dt * 3.2), { view } = state;
   now.eye.lerp(goal.eye, ease); now.at.lerp(goal.at, ease); if (Math.abs(camera.fov - goal.fov) > .01) { camera.fov += (goal.fov - camera.fov) * ease; camera.updateProjectionMatrix() }
   you.findScreen(); if (you.zoom) you.lookClose(dt); else if (you.walking) { you.step(dt); camera.position.copy(you.eye); camera.rotation.set(you.pitch, you.turn, 0, 'YXZ') } else { camera.position.copy(now.eye); if (view === 'desk' && !ask.has('shot')) { camera.position.x += Math.sin(t * .5) * .008; camera.position.y += Math.sin(t * .9) * .004 } camera.up.set(0, 1, 0); camera.lookAt(now.at) }
-  crew.slaps.shake(camera, dt); camera.updateMatrixWorld(); const { here } = game; if (here === floor) { floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump) } else { floor.hide(); here.show(camera); here.roof(true); useGround(floor.ground); crew.update(dt, game.jump); useGround(here.ground) } online.update(dt); decor.update(dt); gadgets.update(dt);
+  crew.slaps.shake(camera, dt); camera.updateMatrixWorld(); const { here } = game; if (here === floor) { floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump) } else { floor.hide(); here.show(camera); here.roof(true); useGround(floor.ground); crew.update(dt, game.jump); useGround(here.ground) } online.update(dt); decor.update(dt); gadgets.update(dt); tea.update(dt);
   const works = here.rooms.filter(r => r.seen).flatMap(r => Object.values(r.works)); for (const w of works) w.debt = (w.debt ?? 0) + dt; const w = works[turn++ % (works.length || 1)]; if (w) { w.tick(Math.min(2, w.debt)); w.debt = 0 } // one screen for each frame
   if (you.person) { you.person.group.visible = !!you.arm; you.person.bones.neck.scale.setScalar(you.arm && !mirror.on ? .001 : 1) } if (mirror.on || you.arm) you.showBody(dt, here.at(you.at.x, you.at.z)); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = floor.boss.seen && mirror.seen(camera); count(ms);
 }
 Object.assign(game, { frame, draw, viewOf, resize });
 const mark = () => { for (const b of document.querySelectorAll('[data-do]')) { const [what, value] = b.dataset.do.split(':'); if (what in state) b.setAttribute('aria-pressed', state[what] === value) } };
-for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { if (online.home()) { you.stop(); game.setView(v) } }, team: () => online.home() && crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => online.home() && gadgets.use(v), decor: () => decor.toggle(), online: () => online.open() })[what](value) };
-game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { if (online.home()) { you.stop(); game.setView(v) } }, team: () => online.home() && crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), sound: () => { game.sound.volume(game.sound.loud ? 0 : .7); showSound() }, lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => online.home() && gadgets.use(v), decor: () => decor.toggle(), online: () => online.open() })[what](value) };
+const showSound = () => document.querySelector('[data-do^=sound]').setAttribute('aria-pressed', game.sound.loud > 0); showSound(); game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
 if (repaint) { for (const { name, canvas } of painted) send('file', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: .9 })).arrayBuffer())); await wait(1500); tell({ type: 'end', ok: true }) }
 // Nobody chose a level yet: time a few frames, and take a lighter level if this card would not reach 300 in a second.
 if (!ask.has('quality') && !localStorage.quality) { const timer = new THREE.GPUTimer(renderer), all = []; for (let i = 0; i < 50; i++) { await new Promise(requestAnimationFrame); timer.begin(); picture.draw(); all.push((await timer.end())?.delta ?? 0) } const ms = all.slice(36).sort((a, b) => a - b)[7]; note(`graphics card needs ${ms.toFixed(2)} ms for one frame`); if (ms > 3) game.setQuality('low'); mark() }

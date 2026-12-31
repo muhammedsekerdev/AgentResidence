@@ -46,3 +46,25 @@ export function move(body, wish, dt) {
   const speed = Math.hypot(body.vx, body.vz), parts = Math.max(1, Math.ceil(speed * dt / .08)); for (let i = 0; i < parts; i++) { const ox = body.at.x, oz = body.at.z; body.at.x += body.vx * dt / parts; body.at.z += body.vz * dt / parts; if (push(body.at)) { const t = dt / parts; body.vx = (body.at.x - ox) / t; body.vz = (body.at.z - oz) / t; const n = Math.hypot(body.vx, body.vz); if (n > speed && n) { body.vx *= speed / n; body.vz *= speed / n } } }
   return { ground, landed, speed: Math.hypot(body.vx, body.vz) };
 }
+
+// ---------- what is between two places? A room is one big mesh, so its triangles are put in small groups with a box ----------
+const groups = new WeakMap(), GROUP = 48;
+function boxesOf(g) {
+  let b = groups.get(g); if (b) return b; const P = g.attributes.position.array, I = g.index?.array, n = (I ?? P).length / (I ? 3 : 9), many = Math.ceil(n / GROUP); b = new Float32Array(many * 6);
+  for (let q = 0; q < many; q++) { let a0 = 1e9, a1 = 1e9, a2 = 1e9, b0 = -1e9, b1 = -1e9, b2 = -1e9; for (let k = q * GROUP * 3, end = Math.min(n, (q + 1) * GROUP) * 3; k < end; k++) { const v = (I ? I[k] : k) * 3, x = P[v], y = P[v + 1], z = P[v + 2]; if (x < a0) a0 = x; if (y < a1) a1 = y; if (z < a2) a2 = z; if (x > b0) b0 = x; if (y > b1) b1 = y; if (z > b2) b2 = z } b.set([a0, a1, a2, b0, b1, b2], q * 6) } groups.set(g, b); return b;
+}
+/** Makes these groups before they are needed, for at most `ms` in one frame. True when all are made. */
+export function warm(things, ms = .7) { const until = performance.now() + ms; let done = true; for (const t of things) t.traverse(m => { const P = m.geometry?.attributes.position; if (!m.isMesh || m.isInstancedMesh || !P || P.isInterleavedBufferAttribute || groups.has(m.geometry)) return; if (performance.now() > until) done = false; else boxesOf(m.geometry) }); return done }
+/** The first thing on the short line from a to b: { point, way }, or null. "way" points out of the thing. */
+export function firstHit(things, a, b) {
+  let best = 1, found = null; const visit = m => {
+    if (!m.visible) return; for (const c of m.children) visit(c); const g = m.geometry; if (!m.isMesh || m.isInstancedMesh || !g?.attributes.position || g.attributes.position.isInterleavedBufferAttribute) return;
+    const inverse = m.matrixWorld.clone().invert(), p = a.clone().applyMatrix4(inverse), e = b.clone().applyMatrix4(inverse), d = e.clone().sub(p), lx = Math.min(p.x, e.x), hx = Math.max(p.x, e.x), ly = Math.min(p.y, e.y), hy = Math.max(p.y, e.y), lz = Math.min(p.z, e.z), hz = Math.max(p.z, e.z), B = boxesOf(g), P = g.attributes.position.array, I = g.index?.array, all = (I ?? P).length / (I ? 1 : 3);
+    for (let q = 0; q < B.length; q += 6) { if (B[q] > hx || B[q + 3] < lx || B[q + 1] > hy || B[q + 4] < ly || B[q + 2] > hz || B[q + 5] < lz) continue;
+      for (let k = q / 6 * GROUP * 3, end = Math.min(all, k + GROUP * 3); k < end; k += 3) {
+        const i = (I ? I[k] : k) * 3, j = (I ? I[k + 1] : k + 1) * 3, l = (I ? I[k + 2] : k + 2) * 3, ux = P[j] - P[i], uy = P[j + 1] - P[i + 1], uz = P[j + 2] - P[i + 2], vx = P[l] - P[i], vy = P[l + 1] - P[i + 1], vz = P[l + 2] - P[i + 2], cx = d.y * vz - d.z * vy, cy = d.z * vx - d.x * vz, cz = d.x * vy - d.y * vx, det = ux * cx + uy * cy + uz * cz; if (Math.abs(det) < 1e-12) continue;
+        const tx = p.x - P[i], ty = p.y - P[i + 1], tz = p.z - P[i + 2], u = (tx * cx + ty * cy + tz * cz) / det; if (u < 0 || u > 1) continue; const wx = ty * uz - tz * uy, wy = tz * ux - tx * uz, wz = tx * uy - ty * ux, v = (d.x * wx + d.y * wy + d.z * wz) / det; if (v < 0 || u + v > 1) continue; const t = (vx * wx + vy * wy + vz * wz) / det; if (t < 0 || t >= best) continue; best = t; found = { m, n: [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx] };
+      } }
+  };
+  for (const t of things) visit(t); if (!found) return null; const way = a.clone().set(...found.n).transformDirection(found.m.matrixWorld), line = b.clone().sub(a); if (way.dot(line) > 0) way.negate(); return { point: a.clone().addScaledVector(line, best), way };
+}

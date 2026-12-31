@@ -18,9 +18,10 @@ function front(kind) {
   return town(make(day), make(night));
 }
 
-function sky(stops, light, dark, sunAt, sunColor, seedValue) {
+function sky(stops, light, dark, sunAt, sunColor, seedValue, stars) {
   setSeed(seedValue); const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const p = c.getContext('2d'), g = p.createLinearGradient(0, 0, 0, H * .56); stops.forEach(([t, s]) => g.addColorStop(t, s)); p.fillStyle = g; p.fillRect(0, 0, W, H);
   const glow = p.createRadialGradient(sunAt[0] * W, sunAt[1] * H, 0, sunAt[0] * W, sunAt[1] * H, 420); glow.addColorStop(0, sunColor); glow.addColorStop(1, 'transparent'); p.fillStyle = glow; p.fillRect(0, 0, W, H);
+  if (stars) { for (let i = 0; i < 900; i++) { const y = H * .47 * Math.sqrt(random()); p.fillStyle = `rgba(${pick(['255,255,255', '205,222,255', '255,238,210'])},${random(.25, .95) * (1 - y / H * 1.5)})`; p.beginPath(); p.arc(random(0, W), y, random(.5, 1.25), 0, 7); p.fill() } const [x, y] = [sunAt[0] * W, sunAt[1] * H]; p.fillStyle = '#fdf8e6'; p.beginPath(); p.arc(x, y, 15, 0, 7); p.fill(); p.fillStyle = '#d9d3c255'; for (const [u, v, q] of [[-5, -3, 4], [4, 4, 5], [5, -6, 2.5], [-3, 7, 2.5]]) { p.beginPath(); p.arc(x + u, y + v, q, 0, 7); p.fill() } }
   const puff = (x, y, r, color, alpha) => { const q = p.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(${color},${alpha})`); q.addColorStop(.55, `rgba(${color},${alpha * .7})`); q.addColorStop(1, `rgba(${color},0)`); p.fillStyle = q; for (const o of [-W, 0, W]) { p.setTransform(1, 0, 0, 1, o, 0); p.fillRect(x - r, y - r, r * 2, r * 2) } p.setTransform(1, 0, 0, 1, 0, 0) };
   // tall summer clouds near the horizon
   for (let i = 0; i < 15; i++) { const cx = random(0, W), base = H * random(.39, .485), w = random(90, 250), tall = w * random(.4, .85); for (let layer = 0; layer < 3; layer++) for (let n = 0; n < 46; n++) { const u = random(-1, 1), hump = Math.sqrt(1 - u * u) * (0.55 + .45 * Math.sin(u * 5 + i)), y = base - random(0, 1) * tall * hump; puff(cx + u * w + layer * 6, y + (2 - layer) * 11, random(15, 38) * (w / 190), layer === 2 ? light : layer === 1 ? light.split(',').map((v, q) => (+v * .6 + dark.split(',')[q] * .4) | 0).join() : dark, layer === 2 ? .34 : .3) } }
@@ -44,7 +45,9 @@ export function buildCity() {
   const skies = {
     day: sky([[0, '#2f78c9'], [.45, '#6fb1e6'], [.8, '#b5dbf1'], [1, '#e6f1f3']], '255,255,255', '176,199,224', [.12, .24], 'rgba(255,250,225,.75)', 5),
     evening: sky([[0, '#232a5c'], [.38, '#59498c'], [.66, '#c46a80'], [.86, '#f29c6b'], [1, '#ffd08a']], '255,186,140', '104,74,122', [.12, .47], 'rgba(255,214,140,.95)', 12),
+    morning: sky([[0, '#3f6fae'], [.42, '#8fb0d6'], [.7, '#e3bfc4'], [.88, '#f8c79f'], [1, '#ffe3b0']], '255,226,206', '150,140,178', [.12, .47], 'rgba(255,232,176,.95)', 21),
+    night: sky([[0, '#050817'], [.5, '#0b1430'], [.85, '#1b2547'], [1, '#2c3358']], '52,62,98', '16,22,44', [.79, .36], 'rgba(170,190,240,.28)', 33, true),
   };
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), skyLook(skies.day)); group.add(dome); group.traverse(o => { if (o.isMesh) { o.renderOrder = o.material.userData.order; o.frustumCulled = false; o.updateMatrix(); o.matrixAutoUpdate = false } });
-  return { group, set(time) { dome.material.userData.node.value = skies[time]; dome.material.userData.power.value = time === 'evening' ? .8 : .95 } };
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), skyLook(skies.day, skies.night)); group.add(dome); group.traverse(o => { if (o.isMesh) { o.renderOrder = o.material.userData.order; o.frustumCulled = false; o.updateMatrix(); o.matrixAutoUpdate = false } });
+  return { group, set(mix) { const [[a], [b, part] = [a === 'night' ? 'evening' : 'night', 0]] = Object.entries(mix), u = dome.material.userData; u.node.value = skies[a]; u.next.value = skies[b]; u.part.value = part; u.power.value = Object.entries(mix).reduce((s, [k, v]) => s + v * (k === 'day' ? .95 : .8), 0) } };
 }

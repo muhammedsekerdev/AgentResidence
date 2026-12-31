@@ -22,19 +22,34 @@ Requests come through `--permission-prompt-tool`. This is a small MCP server ins
 `game/app/Agents.cs` starts the programs, `game/app/Desk.cs` is the small server, and `game/web/src/agents.js` decides who hears what.
 
 - One person is one process and one session. The game keeps only the session number, in `team.json`.
+- An agent can also take over a talk that you already have in Claude Code. The game shows the titles of the talks of a project, and you choose a look for each one. It goes on with `--resume`, without a copy, so the agent remembers everything, and what you write in the game goes to the same talk.
 - The processes run with `--permission-mode manual`. Rules that you wrote in your own Claude Code settings still count, so things that you allowed there come without a question.
 - Every agent has its own random key. The key goes through the environment of that process, not through the command line. A request with an `Origin` header (a web page) is refused.
 - The page can answer only "yes", "no", or the answers to a question. It cannot change what the agent asked for.
 - The coordinator has one more tool, `give_task`. It starts a turn of a worker, and that worker asks you like everybody else.
 - At most five agents run at the same time, the others wait. A process without work closes after five minutes, and the session goes on with `--resume`.
 - All processes are in one Windows job, so they end with the game, also after a crash.
+- The coordinator can ask to change the rules of the office (`change_rules`). You see the change on a card first.
+- If you describe an office in your own words, one short run of Claude without any tools makes the plan of the room. The game checks every number in this plan and builds the room itself.
 - An answer can take hours. The server sends a sign of life every 15 seconds, and the time limits for silent tools are switched off for these processes.
 
 Tested with a pretend program (`game/test/pretend.cs`, costs nothing): the whole way of an order, yes, no with a reason, questions, stop, go on, an error, and seven agents at once. Tested with the real one and a small model: an order, a task, a change after a yes, a command after a no, the end, and an answer after six minutes.
 
+## One talk, two places
+
+The talks are files in `~/.claude/projects`. The game reads the title and the messages from there. This is not a documented format, so it can change. Then the game still works, but without titles and old messages. The game never writes to these files. Only `claude` does.
+
+Two programs must not write to one talk at the same time:
+
+- If the talk is in the middle of an answer in another window, your message from the game waits, and goes out when the talk is free.
+- If the talk went on in another window, the game closes its own quiet process and starts it again with `--resume`. So the agent knows the new messages.
+- A Claude window that is already open may show the messages from the game only after you open the talk again.
+
+Tested with the real program and a small model: an old talk with a secret word, a question from the game, a message from outside, and a second question from the game. It was one file the whole time, and the agent knew both. Not tested: how the Claude desktop app shows this.
+
 ## Costs
 
-Every `result` message has `total_cost_usd`. It counts from the start of the talk and goes on after `--resume`, so the game adds only the difference. These dollars use list prices. With a Claude plan they are a measure, not a bill. A `rate_limit_event` message says how full the 5 hour and the weekly limit of the plan are. This event is not described in the docs, so it can change. We read no other file for this.
+Every `result` message has `total_cost_usd`. It counts from the start of the talk and goes on after `--resume`, so the game adds only the difference. For a talk from outside, the old costs are read from its file and not counted. These dollars use list prices. With a Claude plan they are a measure, not a bill. A `rate_limit_event` message says how full the 5 hour and the weekly limit of the plan are. This event is not described in the docs, so it can change. We read no other file for this.
 
 The costs are saved in `team.json` on this computer, for 60 days.
 
@@ -44,8 +59,6 @@ The costs are saved in `team.json` on this computer, for 60 days.
 
 - `claude agents --json` says `busy` for a worker of ours that waits for permission. So this list is not enough to know that somebody waits. We know it for our own workers, because the request comes to us.
 - For sessions from other places we need hooks to know this. The docs say that hooks run in the desktop app too. We did not test it yet.
-- There is no documented way to write to a session that is open in the desktop app. Two programs that write to one session can lose messages. So we only show these sessions.
-- We do not read the files under `~/.claude/projects`. Their format can change.
 - `claude -p` runs the hooks of a project without a trust question. So the game asks before the first start in a folder, and shows which settings files it found.
 
 ## Rules we follow

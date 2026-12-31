@@ -1,6 +1,6 @@
 // The rooms for everybody: the Patron's room, and the corridor with the kitchen.
 import * as THREE from 'three';
-import { FRAME, HIGH, PI, Room, board, nameplate, poster, sign } from './build.js';
+import { FRAME, HIGH, PI, Room, nameplate, poster, sign } from './build.js';
 import { Kit, ball, block, ring, round, tube } from './parts.js';
 import * as F from './furniture.js';
 import { T } from './words.js';
@@ -58,6 +58,6 @@ function kitchenWall(r, x, rules) {
     for (const [w, x, z, t] of [[1.3, 0, -1.3, 0], [1.3, -.65, -.65, PI / 2], [1.3, .65, -.65, -PI / 2]]) k.add('wall', new THREE.PlaneGeometry(w, 2.2), [4.28 + x, 1.1, z], { turn: [0, t, 0], color: '#a9b8b0' }); k.add('floorOak', block(1.3, .02, 1.3), [4.28, -.01, -.65]); k.add('wall', block(1.3, .04, 1.3), [4.28, 2.2, -.65]); for (const s of [-1, 1]) k.add('walnut', round(.07, 2.24, .2, .006), [4.28 + s * .59, 1.11, 0]); k.add('walnut', round(1.25, .07, .2, .006), [4.28, 2.2, 0]);
     r.leaves = [-1, 1].map(s => { const kit = new Kit(r.materials, r.atlas, k.stack.at(-1).clone()), group = new THREE.Group(); kit.add('walnut', round(.55, 2.14, .035, .006), [4.28 + s * .276, 1.08, -.02]); kit.add('brass', round(.018, .4, .03, .006), [4.28 + s * .07, 1.05, .012]); r.world.add(group); return { kit, group, way: s } });
     r.restSign = r.image(restText(null), 1.56, .34, [4.28, 2.5, .078], 0, [1024, 224]); r.restDoor = { inside: k.stack.at(-1).elements && new THREE.Vector3(4.28, 0, -.75).applyMatrix4(k.stack.at(-1)), outside: new THREE.Vector3(4.28, 0, .75).applyMatrix4(k.stack.at(-1)), way: Math.PI }; F.teaKitchen(k, [-1.05, 0, .38], 0); r.solid(-2.7, .6, 0, .72); r.tea = new THREE.Vector3(-1.05 - .35 - .15 + .165, .955 + .3, .39).applyMatrix4(k.stack.at(-1));
-    r.image(board(T('Rezidans kuralları'), rules), 1.8, .92, [1.9, 1.55, .08], 0, [1024, 512]); for (const y of [1.08, 2.02]) k.add('steel', round(1.86, .025, .025, .005), [1.9, y, .085]) });
+    r.rules(T('Rezidans kuralları'), rules, 1.8, .92, [1.9, 1.55, .08], 0); for (const y of [1.08, 2.02]) k.add('steel', round(1.86, .025, .025, .005), [1.9, y, .085]) });
 }
 export const restText = name => pen => { pen.fillStyle = name ? '#c9523a' : '#24413c'; pen.fillRect(0, 0, 1024, 224); pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.fillStyle = '#fff6e4'; if (name) { pen.font = '700 86px "Segoe UI"'; pen.fillText(T('Ajan {0}', name), 512, 78, 960); pen.font = '600 58px "Segoe UI"'; pen.fillText(T('hazırlanıyor…'), 512, 162) } else { pen.font = '600 84px Georgia'; pen.fillText(T('Dinlenme Odası'), 512, 116) } };

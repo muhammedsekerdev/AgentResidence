@@ -42,6 +42,7 @@ export class Gadgets {
   // ---------- sit down at the computer, or look at the television ----------
   /** First the camera goes near, then the screen fills the window. */
   use(kind, work = this.works[kind]) {
+    if (kind === 'rules') { const { floor, you, crew, team } = this.game, room = floor.at(you.eye.x, you.eye.z); crew.openRules(team.projects.find(p => floor.offices.get(p.id) === room) ?? null); return true }
     const { game } = this, { you, crew } = game; if (!work || this.open || this.moving || crew.busy || crew.maker.open) return false; if (!you.walking && game.state.view !== 'desk') game.setView('desk', true);
     you.zoom = work; you.far = 1; you.mouse.x = you.mouse.y = 0; you.zoomEye.copy(game.camera.position); you.look = game.camera.quaternion.clone(); you.turned = 0; you.keys.clear(); you.body.vx = you.body.vz = 0; you.release(); document.body.classList.add('close'); this.moving = { kind, left: 1.1 }; return true;
   }
@@ -85,11 +86,12 @@ export class Gadgets {
   }
   clock() { if (this.time) this.time.textContent = new Date().toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' }) }
   showAgents() {
+    this.game.crew.link.readTitles();
     const { crew } = this.game, at = this.main.scrollTop, talk = r => { this.leave(); setTimeout(() => crew.openTalk(r), 50) };
-    this.main.className = 'agents'; this.main.replaceChildren(...this.agents().map(g => el('section', {}, el('h2', { textContent: g.name }), ...g.rows.map(r => el('article', { className: r.kind }, r.record.picture ? el('img', { src: r.record.picture, alt: '' }) : '', el('div', {}, el('b', { textContent: r.record.answers.name }), ` ${T(r.record.answers.job)}`, el('p', { textContent: r.now.length > 240 ? r.now.slice(0, 239) + '…' : r.now })), el('i', { textContent: r.text }), button(T('Konuş'), () => talk(r.record)), ...(crew.link.busy(r.record) ? [button(T('İşi durdur'), () => crew.link.stop(r.record), { className: 'red' })] : [])))))); this.main.scrollTop = at;
+    this.main.className = 'agents'; this.main.replaceChildren(...this.agents().map(g => el('section', {}, el('h2', { textContent: g.name }), ...g.rows.map(r => el('article', { className: r.kind }, r.record.picture ? el('img', { src: r.record.picture, alt: '' }) : '', el('div', {}, el('b', { textContent: r.record.answers.name }), ` ${T(r.record.answers.job)}`, crew.link.titleOf(r.record) ? el('span', { className: 'title', textContent: crew.link.titleOf(r.record) }) : '', el('p', { textContent: r.now.length > 240 ? r.now.slice(0, 239) + '…' : r.now })), el('i', { textContent: r.text }), button(T('Konuş'), () => talk(r.record)), ...(crew.link.busy(r.record) ? [button(T('İşi durdur'), () => crew.link.stop(r.record), { className: 'red' })] : [])))))); this.main.scrollTop = at;
   }
   /** The first page of the day opens by itself. */
-  browse() { if (this.open !== 'pc') return; this.app = 'web'; if (!this.state.pc.tabs.length && !this.asked) { this.asked = true; this.tell('pc', 'new', { url: this.home.pc }) } this.showBrowser(); this.layout() }
+  browse() { if (this.open !== 'pc') return; this.app = 'web'; if (!this.state.pc.tabs.length && !this.asked) { this.asked = true; this.tell('pc', 'open', { url: this.home.pc }) } this.showBrowser(); this.layout() }
   showBrowser() {
     const { state: { pc } } = this, typing = document.activeElement === this.input && this.box.contains(this.input) ? this.input.value : null, tab = t => { const e = el('div', { className: t.on ? 'on' : '', title: t.title }, button((t.sound ? '♪ ' : '') + (t.title || T('Yeni sekme')), () => { this.panel = false; this.tell('pc', 'select', { tab: t.id }); this.layout() }), button('×', () => this.tell('pc', 'shut', { tab: t.id }), { title: T('Sekmeyi kapat') })); return e };
     const back = button('‹', () => this.tell('pc', 'back'), { title: T('Geri'), disabled: !pc.back }), on = button('›', () => this.tell('pc', 'forward'), { title: T('İleri'), disabled: !pc.forward }), form = this.address('pc'); this.main.className = 'web';

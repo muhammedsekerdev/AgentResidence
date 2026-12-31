@@ -2,6 +2,7 @@
 // This file asks; only the program (Online.cs) talks to the server, with a fixed list of messages.
 import * as THREE from 'three';
 import { complete, lookOf } from './looks.js';
+import { kinds } from './office.js';
 import { makePerson } from './people.js';
 import { canvasOf } from './materials.js';
 import { flat } from './shade.js';
@@ -161,7 +162,9 @@ export class Online {
   /** Places, looks and colors. No names, no jobs, no rules, no work. */
   planOf() {
     const { team, floor, crew, decor } = this.game, projects = team.projects.filter(p => floor.offices.has(p.id) || floor.closed.has(p.id)), slot = new Map(projects.filter(p => !p.hidden && floor.offices.has(p.id)).map(p => [p.id, p.slot])), place = r => r.role === 'chief' ? -1 : slot.get(r.project);
-    return { offices: projects.map(p => slot.has(p.id) ? { slot: p.slot, hidden: false, kind: p.kind ?? 'studio', ...(p.accent ? { accent: p.accent } : {}), ...(p.floor ? { floor: p.floor } : {}) } : { slot: p.slot, hidden: true }), workers: crew.staff.people.filter(p => place(p.record) !== undefined).slice(0, 200).map(p => ({ n: this.number(p), slot: place(p.record), desk: crew.deskOf(p.record), look: lookFor(p.record.answers) })), things: decor.list.map(t => t.record).filter(t => t.room === 'boss' || t.room === 'hall' || slot.has(t.room)).map(({ kind, room, color = 0, x, y, z, turn }) => ({ kind, slot: room === 'boss' ? -1 : room === 'hall' ? -2 : slot.get(room), color, x, y, z, turn: tidy(angle(turn)) })) };
+    // an office that was drawn from the words of the owner shows its topic, so a guest gets a plain one with the same desks and colors
+    const room = ({ kind = 'studio', accent, floor: ground, design: d }) => { if (d) { kind = Object.keys(kinds).reverse().find(k => kinds[k].desks === d.desks) ?? 'studio'; accent ??= d.accent; ground ??= d.floor } return { kind, ...(accent ? { accent } : {}), ...(ground ? { floor: ground } : {}) } };
+    return { offices: projects.map(p => slot.has(p.id) ? { slot: p.slot, hidden: false, ...room(p) } : { slot: p.slot, hidden: true }), workers: crew.staff.people.filter(p => place(p.record) !== undefined).slice(0, 200).map(p => ({ n: this.number(p), slot: place(p.record), desk: crew.deskOf(p.record), look: lookFor(p.record.answers) })), things: decor.list.map(t => t.record).filter(t => t.room === 'boss' || t.room === 'hall' || slot.has(t.room)).map(({ kind, room, color = 0, x, y, z, turn }) => ({ kind, slot: room === 'boss' ? -1 : room === 'hall' ? -2 : slot.get(room), color, x, y, z, turn: tidy(angle(turn)) })) };
   }
   number(p) { if (!this.numbers.has(p.record)) this.numbers.set(p.record, this.numbers.size % 999); return this.numbers.get(p.record) }
   sendPlan(to) { this.send('plan', { to, ...this.planOf() }) }
