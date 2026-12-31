@@ -1,4 +1,4 @@
-// Who goes where. Good news walks to the Patron. A permission request runs. An order goes from person to person.
+// Who goes where. Good news walks to the Patron (reports.js says who brings it). A permission request runs. An order goes from person to person.
 import { findWay } from './walk.js';
 const turnTo = (from, to, k) => { let d = (to - from) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return from + d * k };
 

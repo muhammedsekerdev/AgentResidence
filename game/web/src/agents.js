@@ -1,9 +1,10 @@
 // Every person is a real agent: one Claude Code session. This file decides who hears what. The program (Agents.cs)
 // starts `claude` and passes the messages. Nothing starts before the Patron writes something and says yes to the project.
 import { Costs } from './costs.js';
+import { Reports } from './reports.js';
 import { lang, languages, T } from './words.js';
 
-const short = (t, n = 90) => t.length > n ? t.slice(0, n - 1) + '…' : t, nameOf = path => String(path).split(/[\\/]/).pop();
+export const short = (t, n = 90) => t.length > n ? t.slice(0, n - 1) + '…' : t; const nameOf = path => String(path).split(/[\\/]/).pop();
 /** Letters that nobody can see could hide something in a request, so they become visible. */
 export const honest = text => String(text).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, c => c === '\r' ? '' : `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`);
 
@@ -17,7 +18,7 @@ const edits = input => input.edits ?? [input], diffOf = (tool, input) => tool ==
 const wrap = (text, n = 100) => String(text).split('\n').flatMap(line => { const out = []; let now = ''; for (const w of line.split(' ')) { if (now && now.length + w.length + 1 > n) { out.push(now); now = w } else now = now ? now + ' ' + w : w; while (now.length > n) { out.push(now.slice(0, n)); now = now.slice(n) } } out.push(now); return out });
 
 export class Link {
-  constructor(crew) { this.crew = crew; this.game = crew.game; this.tools = new Map(); this.asked = new Map(); this.pictures = 0; this.signedIn = false; this.sent = 0; this.titles = new Map() }
+  constructor(crew) { this.crew = crew; this.game = crew.game; this.tools = new Map(); this.asked = new Map(); this.pictures = 0; this.signedIn = false; this.sent = 0; this.titles = new Map(); this.reports = new Reports(this) }
   get team() { return this.game.team }
   get costs() { return this.money ??= new Costs(this.team) }
   /** In the test pictures nobody is real. */
@@ -61,7 +62,7 @@ export class Link {
     const { name, job } = record.answers, duty = record.duty ? `\nThe Boss says this about your work here: ${record.duty}` : '', project = this.projectOf(record), workers = project ? this.team.workersOf(project) : [], manager = project && this.team.managerOf(project), list = rules => (rules ?? []).map(r => `- ${T(r)}`).join('\n');
     // This agent was yours in Claude before. It knows everything already, so we only tell it where it is now.
     if (record.agent?.kept) return `The user now also talks to you through a game that shows coding agents as people in an office. This is still the same talk: go on exactly as before, with the same work, the same rules and the same language. In the office your name is ${name}${job ? ` (${job})` : ''}, and you belong to the project "${project?.name ?? ''}".${duty}${record.role === 'manager' ? `\nYou are the coordinator here.${workers.length ? ` Your colleagues, each with an own talk: ${workers.map(w => `${w.answers.name} (${this.titleOf(w) || w.answers.job})`).join(', ')}. When a task belongs to one of them, you can give it with the give_task tool. They work in the same project, so two of them must never change the same files at the same time.` : ''} The rules are on a board in the office. When the user tells you to add or remove a rule, use the change_rules tool, never on your own idea.` : ''}\nThe last message of a turn is shown in a speech bubble, so begin it with one or two short sentences that say the result.\n\nRules on the boards of the office:\n${list(this.team.rules) || '(none yet)'}\n${list(project?.rules)}`;
-    const role = record.role === 'chief' ? `You are ${name}, the head coordinator of the residence. You sit in the room of the Boss and know what all projects do. You do not work in the projects yourself.${duty}`
+    const role = record.role === 'chief' ? `You are ${name}, the head coordinator of the residence. You sit in the room of the Boss and know what all projects do. You do not work in the projects yourself. The coordinators bring you the reports of finished work, and you tell them to the Boss. Reports that are new for you stand at the end of a message.${duty}`
       : record.role === 'manager' ? `You are ${name}, the coordinator of the project "${project.name}". What it is about: ${project.about}\nYour team: ${workers.map(w => `${w.answers.name} (${w.answers.job})`).join(', ') || 'nobody yet'}.\nWhen the Boss gives an order: look at the project if you need to, then split the work and give every part with the give_task tool. Small work needs only one worker. All workers share this one folder, so two workers must never change the same files at the same time. Do not change files yourself. When the results come back, check them shortly, and give more tasks only if something is missing. Then tell the Boss how it went. If the Boss only asks or talks, just answer.${duty}`
       : `You are ${name} (${job}), a worker of the project "${project.name}". What it is about: ${project.about}\nYou get tasks from the coordinator ${manager?.answers.name ?? ''}, and sometimes from the Boss. Do only the task. Colleagues work in the same folder at the same time, so do not touch files that are not part of your task.${duty}`;
     return `${role}\n\nYou are a character in a game that shows coding agents as people in an office. The user is the Boss. Your last message of every turn is spoken aloud there: at most four short, simple sentences, no headings, no lists, no markdown. Say honestly what is not done or not tested.\nWrite to the Boss in ${languages[lang] === 'English' ? 'English' : 'Turkish'}.\n\n${record.role === 'worker' ? '' : `The rules are on boards in the office. When the Boss tells you to add or remove a rule, use the change_rules tool. Never do that on your own idea.\n\n`}Rules of the residence:\n${list(this.team.rules) || '(none yet)'}${project ? `\n\nRules of this project:\n${list(project.rules) || '(none yet)'}` : ''}`;
@@ -71,10 +72,10 @@ export class Link {
   /** from: 'boss' or 'manager'. */
   say(record, text, from = 'boss', title = text) { const a = record.agent ??= {}; if (title && !a.kept) a.title = short(title.replace(/\s+/g, ' ').trim(), 70); (a.inbox ??= []).push({ text, from }); this.next(record); this.team.save() }
   next(record) {
-    const a = record.agent; if (!a || a.now || !a.inbox?.length) return; a.now = a.inbox.shift(); a.gave = false; this.sent++; const project = this.projectOf(record), about = this.about(record), fresh = !!a.about && a.about !== about; a.about = about; this.send(record, { fresh }); this.mark(record);
+    const a = record.agent; if (!a || a.now || !a.inbox?.length) return; a.now = a.inbox.shift(); if (record.role === 'chief' && !a.kept) Object.assign(a.now, { heard: null, notes: '' }, this.reports.notes()); a.gave = false; this.sent++; const project = this.projectOf(record), about = this.about(record), fresh = !!a.about && a.about !== about; a.about = about; this.send(record, { fresh }); this.mark(record);
   }
   send(record, more) {
-    const a = record.agent, project = this.projectOf(record); this.game.tell({ type: 'agent', act: 'say', id: record.id, folder: a.folder ?? project?.path ?? '', text: a.now.text, about: a.about, ...more, name: a.kept ? '' : `${record.answers.name} · ${a.title ?? project?.name ?? 'AgentResidence'}`, session: a.session ?? '', boards: this.boards(record), model: this.game.ask.get('model') ?? '', ...(record.role === 'manager' && { team: this.team.workersOf(project).map(w => w.answers.name) }) });
+    const a = record.agent, project = this.projectOf(record); this.game.tell({ type: 'agent', act: 'say', id: record.id, folder: a.folder ?? project?.path ?? '', text: a.now.text + (a.now.notes ?? ''), about: a.about, ...more, name: a.kept ? '' : `${record.answers.name} · ${a.title ?? project?.name ?? 'AgentResidence'}`, session: a.session ?? '', boards: this.boards(record), model: this.game.ask.get('model') ?? '', ...(record.role === 'manager' && { team: this.team.workersOf(project).map(w => w.answers.name) }) });
   }
   /** The boards that this person may change, after your yes. */
   boards(record) { return record.role === 'chief' ? [T('Rezidans'), ...this.team.projects.map(p => p.name)] : record.role === 'manager' ? [this.projectOf(record).name] : [] }
@@ -88,7 +89,7 @@ export class Link {
   }
   /** The Patron stops an agent. The talk stays, so the agent can go on another day. */
   stop(record) { const a = record.agent; if (!a) return; const { now } = a; a.inbox = []; a.tasks = []; a.now = null; this.clear(record); this.game.tell({ type: 'agent', act: 'stop', id: record.id }); this.mark(record); if (now?.from === 'manager') this.report(record, 'The Boss stopped this task. It is not finished.') }
-  forget(record) { this.stop(record); record.agent = null; this.watch() }
+  forget(record) { this.reports.forget(record); this.stop(record); record.agent = null; this.watch() }
   clear(record) { const p = this.person(record); for (const [id, q] of this.asked) if (q.record === record) { this.asked.delete(id); if (p) this.crew.staff.withdraw(p, q.news) } }
 
   // ---------- messages come in ----------
@@ -106,10 +107,11 @@ export class Link {
     const { now } = record.agent; if (!now || now.held) return; now.held = true; const p = this.person(record); if (p) this.crew.staff.send(p, { text: T('Patron, bu konuşma şu an Claude\'da sürüyor. Orası bitince seninkine başlarım.'), choices: [{ label: T('Tamam, bekle'), kind: 'yes' }, { label: T('Orası kapalı, şimdi başla'), kind: 'plain', then: () => { if (record.agent?.now !== now) return; this.game.tell({ type: 'agent', act: 'stop', id: record.id, quiet: true }); this.send(record, { now: true }) } }] });
   }
   finished(record, m) {
-    const a = record.agent, { now } = a, text = String(m.result || (m.is_error ? m.errors?.join('\n') || m.subtype : '')).trim(); if (!now) return; if (m.is_error) return this.failed(record, text || 'error'); a.now = null; a.last = text; this.mark(record);
-    if (now.from === 'manager') this.report(record, text); else if (record.role === 'manager' && (a.gave || now.from === 'team')) this.settle(record); else this.news(record, text); this.next(record);
+    const a = record.agent, { now } = a, text = String(m.result || (m.is_error ? m.errors?.join('\n') || m.subtype : '')).trim(); if (!now) return; if (m.is_error) return this.failed(record, text || 'error'); a.now = null; a.last = text; this.reports.heard(now.heard); this.mark(record);
+    if (now.from === 'manager') this.report(record, text); else if (record.role === 'manager' && (a.gave || now.from === 'team')) this.settle(record); else this.news(record, text); this.next(record); if (a.tasks?.length) this.settle(record);
   }
-  news(record, text) { const p = this.person(record); if (p && text) this.crew.staff.send(p, { text: honest(text), choices: [{ label: T('Eline sağlık'), kind: 'yes' }, { label: T('Cevap yaz'), kind: 'plain', then: () => this.crew.openTalk(record) }] }) }
+  /** The head coordinator answers you directly. The news of everybody else goes up through the head coordinator. */
+  news(record, text) { if (text && record.role !== 'chief') return this.reports.add(record, text); const p = this.person(record); if (p && text) this.crew.staff.send(p, { text: honest(text), choices: [{ label: T('Eline sağlık'), kind: 'yes' }, { label: T('Cevap yaz'), kind: 'plain', then: () => this.crew.openTalk(record) }] }) }
 
   // ---------- the coordinator and the team ----------
   give(record, { to, text }) {
@@ -122,7 +124,7 @@ export class Link {
     const p = this.person(worker), q = this.person(manager); if (p && q) this.crew.staff.errand(p, [{ to: q, text: short(honest(t.done), 140) }]); this.settle(manager);
   }
   settle(manager) {
-    const a = manager.agent; if (a.now || a.inbox?.length) return; if (!a.tasks?.length) return this.news(manager, a.last ?? ''); if (a.tasks.some(t => t.done === null)) return;
+    const a = manager.agent; if (!a.tasks?.length) return this.news(manager, a.last ?? ''); if (a.now || a.inbox?.length) return; if (a.tasks.some(t => t.done === null)) return;
     const results = a.tasks.map(t => `${this.record(t.to)?.answers.name ?? 'Worker'}: ${t.done}`).join('\n\n'); a.tasks = []; this.say(manager, `The results of your tasks:\n\n${results}\n\nCheck them if you need to, give more tasks only if something is missing, then tell the Boss how it went.`, 'team', a.title);
   }
 
@@ -153,8 +155,8 @@ export class Link {
   // ---------- trouble, and the next day ----------
   failed(record, why) {
     const a = record.agent, { now } = a; if (!now) return; a.now = null; this.clear(record); this.mark(record); if (/No conversation found|session.*not found/i.test(why)) a.session = null;
-    const text = why === 'missing' ? T('Claude Code bulunamadı.') : why === 'folder' ? T('Projenin klasörünü bulamadım.') : T('İşim yarım kaldı: {0}', honest(short(why, 400))); if (why === 'missing') this.signedIn = false;
-    const p = this.person(record); if (p) this.crew.staff.send(p, { text, choices: [{ label: T('Yeniden dene'), kind: 'yes', then: () => { a.inbox = [now, ...(a.inbox ?? [])]; this.next(record) } }, { label: T('Bırak'), kind: 'plain', then: () => { if (now.from === 'manager') this.report(record, `This task stopped with an error: ${short(why, 300)}`); this.next(record) } }] });
+    const text = why === 'missing' ? T('Claude Code bulunamadı.') : why === 'folder' ? T('Projenin klasörünü bulamadım.') : T('İşim yarım kaldı: {0}', honest(short(why, 400))); if (why === 'missing') this.signedIn = false; if (record.role !== 'chief') return this.reports.add(record, text, { ...now, held: false });
+    const p = this.person(record); if (p) this.crew.staff.send(p, { text, choices: [{ label: T('Yeniden dene'), kind: 'yes', then: () => { a.inbox = [now, ...(a.inbox ?? [])]; this.next(record) } }, { label: T('Bırak'), kind: 'plain', then: () => this.next(record) }] });
   }
   /** The game was closed while somebody worked. Nobody goes on without your word. */
   morning() {
