@@ -25,6 +25,8 @@ export class Room {
   image(draw, w, h, [x, y, z], turn, [cw, ch], { clear, lie = 0 } = {}) {
     const m = new THREE.Mesh(plane, flat(clear)); m.applyMatrix4(this.k.stack.at(-1).clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(lie, turn, 0, 'YXZ')), new THREE.Vector3(w, h, 1)))); m.renderOrder = clear ? 21 : 3; m.userData = { map: canvasOf(cw, ch, draw), light: new THREE.Color(1, 1, 1), way: new THREE.Vector3(0, 0, 1).transformDirection(m.matrix) }; this.world.add(m); this.pictures.push(m); return m;
   }
+  /** The board with the rules. You can go to it and change them. */
+  rules(title, list, w, h, at, turn) { const mesh = this.image(board(title, list), w, h, at, turn, [1024, 512]), draw = now => redraw(mesh, 1024, 512, board(title, now)); this.works.rules = { mesh, w, h, pages: [], gadget: 'rules', reach: 2.6, draw, tabAt: () => -1, tick() {}, show() {}, leave() {} } }
   /** Tall windows on a wall. Local x goes along the wall, and the room is on the +z side. */
   windows(at, turn, length, parts, low = .3) {
     const k = this.k; k.at(at, turn, () => {
@@ -57,7 +59,7 @@ export class Room {
   }
   /** Simple walls that stand for this room when the light of its neighbour is made. */
   stub() { const { min, max } = this.box, p = (x, y, z) => [x, y, z], quad = (a, b, c, d) => [a, b, c, a, c, d]; return [quad(p(min.x, 0, min.z), p(min.x, 0, max.z), p(max.x, 0, max.z), p(max.x, 0, min.z)), quad(p(min.x, HIGH, min.z), p(max.x, HIGH, min.z), p(max.x, HIGH, max.z), p(min.x, HIGH, max.z)), quad(p(min.x, 0, min.z), p(min.x, HIGH, min.z), p(min.x, HIGH, max.z), p(min.x, 0, max.z)), quad(p(max.x, 0, min.z), p(max.x, 0, max.z), p(max.x, HIGH, max.z), p(max.x, HIGH, min.z))].flat() }
-  dispose() { for (const g of [this.world, this.roof]) { g.removeFromParent(); g.traverse(o => { if (o.isMesh && o.geometry !== plane) o.geometry.dispose(); o.userData.map?.dispose?.() }) } this.space.target.dispose(); for (const l of Object.values(this.light)) l.map.dispose() }
+  dispose() { for (const g of [this.world, this.roof]) { g.removeFromParent(); g.traverse(o => { if (o.isMesh && o.geometry !== plane) o.geometry.dispose(); o.userData.map?.dispose?.() }) } this.space.target.dispose(); this.blend?.dispose(); for (const l of Object.values(this.light)) l.map.dispose() }
 }
 
 /** Letters on the wall over the door, seen from the corridor. */
@@ -69,7 +71,9 @@ export const sign = (text, color, size = 92) => pen => { pen.clearRect(0, 0, 102
 /** The rules of one project, or the rules for everybody. */
 export const board = (title, rules) => pen => {
   pen.fillStyle = '#fbfbf8'; pen.fillRect(0, 0, 1024, 512); pen.fillStyle = '#c9523a'; pen.font = `46px ${hand}`; pen.fillText(title, 48, 76); pen.strokeStyle = '#c9523a'; pen.lineWidth = 5; pen.lineCap = 'round'; pen.beginPath(); pen.moveTo(48, 96); pen.quadraticCurveTo(210, 86, 372, 98); pen.stroke();
-  pen.font = `34px ${hand}`; rules.slice(0, 5).map(t => T(t)).forEach((t, i) => { pen.fillStyle = '#2f6f73'; pen.fillText(`${i + 1}.`, 52, 168 + i * 72); pen.fillStyle = '#2b2f3a'; pen.fillText(t, 104, 168 + i * 72, 880) });
+  const list = rules.map(t => T(t)), rows = size => { pen.font = `${size}px ${hand}`; return list.map(t => { const lines = ['']; for (const w of t.split(' ')) { const next = `${lines.at(-1)} ${w}`.trim(); if (lines.at(-1) && pen.measureText(next).width > 880) lines.push(w); else lines[lines.length - 1] = next } return lines }) };
+  if (!list.length) { pen.font = `30px ${hand}`; pen.fillStyle = '#8b8fa0'; pen.fillText(T('Henüz kural yok.'), 52, 168); return } let size = 34, all = rows(size); while (size > 15 && all.flat().length * size * 1.4 + all.length * size * .3 > 372) all = rows(--size); const step = Math.min(72, (372 - all.flat().length * size * 1.4) / all.length + size * 1.4); let y = 134 + size;
+  all.forEach((lines, i) => { pen.fillStyle = '#2f6f73'; pen.fillText(`${i + 1}.`, 52, y); pen.fillStyle = '#2b2f3a'; lines.forEach((t, q) => pen.fillText(t, 104, y + q * size * 1.4, 880)); y += step + (lines.length - 1) * size * 1.4 });
 };
 /** One rule for one person: one sticky note. */
 export const sticky = (text, color) => pen => { pen.fillStyle = color; pen.fillRect(0, 0, 256, 256); pen.fillStyle = '#0000000f'; pen.fillRect(0, 0, 256, 34); pen.fillStyle = '#2b2430'; pen.font = `34px ${hand}`; const lines = ['']; for (const w of text.split(' ')) { const next = `${lines.at(-1)} ${w}`.trim(); if (pen.measureText(next).width > 220) lines.push(w); else lines[lines.length - 1] = next } lines.forEach((l, i) => pen.fillText(l, 18, 82 + i * 46)) };

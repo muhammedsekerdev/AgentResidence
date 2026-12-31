@@ -2,6 +2,7 @@
 import { complete, sample } from './looks.js';
 import { T } from './words.js';
 
+const NONE = 'Bu projenin kuralı henüz yok.'; // older versions wrote this on an empty board
 const id = () => crypto.randomUUID(), person = (role, answers, more) => ({ id: id(), role, answers: complete(answers), active: true, ...more });
 /**
  * Everybody except the Patron is one agent. `agent` is the Claude Code session of that person: null until the
@@ -12,7 +13,7 @@ export class Team {
   constructor(host, tell, real) { Object.assign(this, { host, tell, real, version: 2, people: [], projects: [], rules: [T('Ne yaptığını kısa ve sade anlat.'), T('İzin isteyen koşarak gelir.'), T('Şifre ve anahtar kimseye verilmez.'), T('Bitmeyen işe bitti denmez.'), T('Çayı biten yenisini demler.')] }) }
   async read() {
     if (!this.real) return this.useSample(); const found = this.host ? await fetch('./data/team.json').then(r => r.ok ? r.json() : null) : JSON.parse(localStorage.team ?? 'null'); if (!found?.people) return;
-    this.people = found.people; this.projects = found.projects ?? []; this.rules = found.rules ?? this.rules; this.costs = found.costs;
+    this.people = found.people; this.projects = found.projects ?? []; for (const p of this.projects) p.rules = (p.rules ?? []).filter(t => ![NONE, T(NONE)].includes(t)); this.rules = found.rules ?? this.rules; this.costs = found.costs;
   }
   save() { if (!this.real) return; const data = JSON.stringify({ version: this.version, rules: this.rules, projects: this.projects, people: this.people, costs: this.costs }); this.host ? this.tell({ type: 'save', data }) : localStorage.team = data }
   useSample() {
