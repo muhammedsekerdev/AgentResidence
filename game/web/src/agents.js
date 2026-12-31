@@ -100,7 +100,7 @@ export class Link {
   order(text, project) { this.say(this.team.managerOf(project), text) }
   /** The chief gets a note about all projects, because the chief cannot look into them. */
   summary(record) {
-    const state = q => { const m = this.team.managerOf(q); return `${q.name}: ${[m, ...this.team.workersOf(q)].filter(Boolean).map(r => `${r.answers.name} ${this.busy(r) ? `works now on "${short(r.agent.now.text, 200)}"` : r.agent?.last ? `is free, last said "${short(r.agent.last, 300)}"` : 'has not worked yet'}`).join('; ') || 'nobody works here yet'}` };
+    const state = q => { const m = this.team.managerOf(q); return `${q.name}: ${[m, ...this.team.workersOf(q)].filter(Boolean).map(r => `${r.answers.name} ${this.busy(r) ? `works now on "${short((r.agent.now?.text ?? 'something in another window'), 200)}"` : r.agent?.last ? `is free, last said "${short(r.agent.last, 300)}"` : 'has not worked yet'}`).join('; ') || 'nobody works here yet'}` };
     this.say(record, record.role === 'chief' ? `Give the Boss a short summary of all projects. This is what the office knows:\n${this.team.projects.map(state).join('\n')}` : 'Give the Boss a short summary: what is done, what is open, what comes next. Do not start new work.', 'boss', record.agent?.title ?? T('Özet'));
   }
   /** The Patron stops an agent. The talk stays, so the agent can go on another day. */
