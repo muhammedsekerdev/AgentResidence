@@ -87,8 +87,8 @@ export class Link {
   }
 
   // ---------- messages go out, one at a time for each agent ----------
-  /** from: 'boss' or 'manager'. */
-  say(record, text, from = 'boss', title = text) { const a = record.agent ??= {}; if (title && !a.kept) a.title = short(title.replace(/\s+/g, ' ').trim(), 70); (a.inbox ??= []).push({ text, from }); if (a.blocked && from === 'boss') this.leave(record); this.next(record); this.team.save() }
+  /** from: 'boss' or 'manager'. open: the question about blocked steps stays, and this message waits for your decision. */
+  say(record, text, from = 'boss', title = text, open = false) { const a = record.agent ??= {}; if (title && !a.kept) a.title = short(title.replace(/\s+/g, ' ').trim(), 70); (a.inbox ??= []).push({ text, from }); if (a.blocked && from === 'boss' && !open) this.leave(record); this.next(record); this.team.save() }
   next(record) {
     const a = record.agent; if (!a || a.now || a.blocked || !a.inbox?.length || this.crew.slaps.resting(record)) return; /* a break after a slap: the message waits */ if (this.real && record.role !== 'chief' && !this.trusts(this.projectOf(record), this.folderOf(record))) return this.askFolder(record); a.now = a.inbox.shift(); if (record.role === 'chief' && !a.kept) Object.assign(a.now, { heard: null, notes: '' }, this.reports.notes()); a.gave = !!a.now.gave; this.sent++; const project = this.projectOf(record), about = this.about(record), fresh = !!a.about && a.about !== about; a.about = about; this.send(record, { fresh }); this.mark(record);
   }
@@ -101,9 +101,9 @@ export class Link {
   mark(record) { const p = this.person(record), on = this.busy(record); if (p) { p.busy = on; if (p.state === 'seat') p.pose = on ? 'type' : 'sit' } this.team.save(); this.crew.overview() }
   order(text, project) { this.say(this.team.managerOf(project), text) }
   /** The chief gets a note about all projects, because the chief cannot look into them. */
-  summary(record) {
+  summary(record, open) {
     const state = q => { const m = this.team.managerOf(q); return `${q.name}: ${[m, ...this.team.workersOf(q)].filter(Boolean).map(r => `${r.answers.name} ${this.busy(r) ? `works now on "${short((r.agent.now?.text ?? 'something in another window'), 200)}"` : r.agent?.last ? `is free, last said "${short(r.agent.last, 300)}"` : 'has not worked yet'}`).join('; ') || 'nobody works here yet'}` };
-    this.say(record, record.role === 'chief' ? `Give the Boss a short summary of all projects. This is what the office knows:\n${this.team.projects.map(state).join('\n')}` : 'Give the Boss a short summary: what is done, what is open, what comes next. Do not start new work.', 'boss', record.agent?.title ?? T('Özet'));
+    this.say(record, record.role === 'chief' ? `Give the Boss a short summary of all projects. This is what the office knows:\n${this.team.projects.map(state).join('\n')}` : 'Give the Boss a short summary: what is done, what is open, what comes next. Do not start new work.', 'boss', record.agent?.title ?? T('Özet'), open);
   }
   /** The Patron stops an agent. The talk stays, so the agent can go on another day. */
   stop(record) { const a = record.agent; if (!a) return; const now = a.now ?? a.blocked?.now ?? (this.unsure.has(record) ? a.inbox?.find(m => m.from === 'manager') : null); a.inbox = []; a.tasks = []; a.now = null; delete a.blocked; this.clear(record); this.game.tell({ type: 'agent', act: 'stop', id: record.id }); this.mark(record); if (now?.from === 'manager') this.report(record, 'The Boss stopped this task. It is not finished.') }
@@ -157,7 +157,7 @@ export class Link {
   /** You wrote to the agent yourself, so the question about the blocked steps is over. */
   leave(record) { const a = record.agent, { now, text } = a.blocked, id = `stuck ${record.id}`, q = this.asked.get(id), p = this.person(record); delete a.blocked; this.asked.delete(id); if (q && p) this.crew.staff.withdraw(p, q.news); if (now.from === 'manager') this.report(record, text) }
   /** The head coordinator answers you directly. The news of everybody else goes up through the head coordinator. */
-  news(record, text) { if (text && record.role !== 'chief') return this.reports.add(record, text); const p = this.person(record); if (p && text) this.crew.staff.send(p, { text: honest(text), choices: [{ label: T('Eline sağlık'), kind: 'yes' }, { label: T('Cevap yaz'), kind: 'plain', then: () => this.crew.openTalk(record) }] }) }
+  news(record, text) { if (text && record.role !== 'chief') return this.reports.add(record, text); const p = this.person(record); if (p && text) this.crew.staff.send(p, { text: honest(text), choices: [{ label: T('Eline sağlık'), kind: 'yes' }] }) }
 
   // ---------- the coordinator and the team ----------
   give(record, { to, text }) {

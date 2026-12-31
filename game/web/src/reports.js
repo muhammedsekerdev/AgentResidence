@@ -31,7 +31,7 @@ export class Reports {
   }
   tell(report, at) {
     const { link } = this, { staff } = link.crew, p = link.person(at), project = link.team.projects.find(q => q.id === report.project)?.name ?? '', text = honest(report.text), then = work => () => { this.told(report); work?.() };
-    const news = { text: at.id === report.who ? text : T(p.news || p.mail.length ? 'Bir haber de {0} projesinden. {1} diyor ki: {2}' : 'Patron, {0} projesinden haber var. {1} diyor ki: {2}', project, report.name, text), choices: report.retry ? [{ label: T('Yeniden dene'), kind: 'yes', then: () => this.again(report) }, { label: T('Bırak'), kind: 'plain', then: then(() => this.leave(report)) }] : [{ label: T('Eline sağlık'), kind: 'yes', then: then() }, { label: T('Cevap yaz'), kind: 'plain', then: then(() => { const r = link.record(report.who); if (r) link.crew.openTalk(r) }) }] };
+    const news = { talk: { who: report.who, text }, text: at.id === report.who ? text : T(p.news || p.mail.length ? 'Bir haber de {0} projesinden. {1} diyor ki: {2}' : 'Patron, {0} projesinden haber var. {1} diyor ki: {2}', project, report.name, text), choices: report.retry ? [{ label: T('Yeniden dene'), kind: 'yes', then: () => this.again(report) }, { label: T('Bırak'), kind: 'plain', then: then(() => this.leave(report)) }] : [{ label: T('Eline sağlık'), kind: 'yes', then: then() }] };
     this.trips.set(report.id, { record: at, news }); staff.send(p, news);
   }
   /** You answered the card, so it never comes again. The head coordinator still has to hear it. */
