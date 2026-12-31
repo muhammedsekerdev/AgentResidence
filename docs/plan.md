@@ -39,8 +39,9 @@
 - **Names.** Come near to somebody and you see the name and the job.
 - **The time outside** is the real time in Central Europe, with the sun where it is at that hour. You can also choose day, evening or night.
 - **Your own things.** Press B and put sixteen kinds of things where you want: televisions, sofas, shelves, plants, tea tables and more. Doors, desks and ways stay free. See `things.js`.
-- **The slap.** Q slaps the person in front of you. In the team list you can let one person slap another, or you. Who slaps and has no work takes a break of one minute. Work goes on.
+- **The slap.** Q slaps the person in front of you, and you see your own arm. Four of five slaps land on the back of the neck, the others on the cheek. The hand goes to the exact place, see `reach.js`. In the team list you can let one person slap another, or you. Who slaps and has no work takes a break of one minute. Work goes on.
 - **Crouching.** Ctrl. A crouched jump is faster, and you turn quicker in the air.
+- **Out of the window.** Jump at a window to the town faster than 9 m/s (hold Ctrl, Space and W) and it breaks: you fly over the town. W S A D fly, Space goes up, Ctrl down, Shift is fast, the mouse steers. R brings you back at once, or fly in through the hole. The glass is new some seconds later. People who want you wait at the window. While you are connected to the online building, the glass holds. The rooms and their light files do not change: the other side of the town, the floors of our building, trees and cars are drawn only while you fly. See `fly.js`.
 - **The online building.** Meet other people in a square, take the lift, knock, visit an office, talk with C. Nobody sees your work. It runs on one computer for now. See [online.md](online.md).
 - **Turkish and English.** All words are in one file, `words.js`.
 
