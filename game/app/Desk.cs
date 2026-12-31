@@ -72,6 +72,7 @@ sealed class Desk : IDisposable
             return;
         }
         var yes = new JsonObject { ["behavior"] = "allow" };
+        if ((string?)r.Input["tool_name"] == Rules && r.Input["input"] is JsonObject change) agreed[agent + Same(change)] = true;
         if ((string?)r.Input["tool_name"] == "AskUserQuestion" && m.TryGetProperty("answers", out var answers) && r.Input["input"] is JsonObject asked)
         {
             var input = asked.DeepClone().AsObject();
@@ -80,6 +81,11 @@ sealed class Desk : IDisposable
         }
         r.Answer.TrySetResult(yes);
     }
+
+    // In automatic mode Claude Code may start this tool without a question. The board changes only after your yes, so then we ask here.
+    const string Rules = "mcp__residence__change_rules";
+    readonly ConcurrentDictionary<string, bool> agreed = [];
+    static string Same(JsonObject change) => string.Join('\n', change["board"]?.ToJsonString(), change["add"]?.ToJsonString(), change["remove"]?.ToJsonString());
 
     static JsonObject No(string text) => new() { ["behavior"] = "deny", ["message"] = text };
 
@@ -172,19 +178,20 @@ sealed class Desk : IDisposable
         async Task Send(string text) { await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(text)); await response.OutputStream.FlushAsync(); }
 
         string answer;
-        if (name == "ask")
+        async Task<JsonObject> Ask(JsonObject what)
         {
             var number = Guid.NewGuid().ToString("N");
-            var r = open[number] = new(agent.Id, input, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            var r = open[number] = new(agent.Id, what, new(TaskCreationOptions.RunContinuationsAsynchronously));
             try
             {
-                ask(agent.Id, new { request = number, tool = (string?)input["tool_name"], input = input["input"] });
+                ask(agent.Id, new { request = number, tool = (string?)what["tool_name"], input = what["input"], use = (string?)what["tool_use_id"] });
                 await Send(": asked\n\n");
                 while (await Task.WhenAny(r.Answer.Task, Task.Delay(15000)) != r.Answer.Task) await Send(": waiting\n\n");
-                answer = (await r.Answer.Task).ToJsonString();
+                return await r.Answer.Task;
             }
             finally { open.TryRemove(number, out _); if (!r.Answer.Task.IsCompleted) gone(agent.Id, number); }
         }
+        if (name == "ask") answer = (await Ask(input)).ToJsonString();
         else if (name == "give_task" && agent.Team.Contains((string?)input["to"]) && input["task"]?.GetValueKind() == JsonValueKind.String)
         {
             task(agent.Id, new { to = (string?)input["to"], text = (string?)input["task"] });
@@ -192,8 +199,10 @@ sealed class Desk : IDisposable
         }
         else if (name == "change_rules" && agent.Boards.Contains((string?)input["board"]))
         {
-            rules(agent.Id, input);
-            answer = "The board is changed.";
+            var no = agreed.TryRemove(agent.Id + Same(input), out _) ? null : await Ask(new JsonObject { ["tool_name"] = Rules, ["input"] = input.DeepClone() });
+            agreed.TryRemove(agent.Id + Same(input), out _);
+            if (no is null || (string?)no["behavior"] == "allow") { rules(agent.Id, input); answer = "The board is changed."; }
+            else answer = (string?)no["message"] ?? "The person said no.";
         }
         else answer = "This does not exist.";
         var result = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = answer }) };

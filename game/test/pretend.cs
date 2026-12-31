@@ -45,7 +45,8 @@ async Task<JsonNode> Desk(string method, JsonObject parameters)
     return JsonNode.Parse(text)!["result"]!;
 }
 async Task<string> Tool(string name, JsonObject input) => (string)(await Desk("tools/call", new JsonObject { ["name"] = name, ["arguments"] = input }))["content"]![0]!["text"]!;
-async Task<JsonNode> Ask(string tool, JsonObject input) => JsonNode.Parse(await Tool("ask", new JsonObject { ["tool_name"] = tool, ["input"] = input.DeepClone(), ["tool_use_id"] = "t" + number }))!;
+var asked = 0;
+async Task<JsonNode> Ask(string tool, JsonObject input) => JsonNode.Parse(await Tool("ask", new JsonObject { ["tool_name"] = tool, ["input"] = input.DeepClone(), ["tool_use_id"] = "t" + ++asked }))!;
 
 await Desk("initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" });
 var cost = args.Contains("--resume") ? 0.10 : 0;
@@ -61,19 +62,56 @@ void Did(string tool, JsonObject input, JsonNode result, bool error = false)
     Say(new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = id, ["content"] = result, ["is_error"] = error }) } });
 }
 
-while (await Console.In.ReadLineAsync() is { } line)
+// The mode: a file NOAUTO makes automatic impossible, DEAF makes this program ignore a change, OLD is a version without the mode.
+bool Flag(string name) => File.Exists(Path.Combine(book, name));
+if (Value("--permission-mode") == "auto" && Flag("OLD")) { Console.Error.WriteLine("error: option '--permission-mode <mode>' argument 'auto' is invalid."); return 1; }
+var mode = Value("--permission-mode") == "auto" && !Flag("NOAUTO") ? "auto" : "default";
+var denied = new JsonArray();
+var orders = System.Threading.Channels.Channel.CreateUnbounded<string>();
+_ = Task.Run(async () =>
 {
-    var text = (string)JsonNode.Parse(line)!["message"]!["content"]!;
-    Say(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["cwd"] = Environment.CurrentDirectory });
+    while (await Console.In.ReadLineAsync() is { } line)
+    {
+        var m = JsonNode.Parse(line)!;
+        if ((string?)m["type"] != "control_request") { orders.Writer.TryWrite((string)m["message"]!["content"]!); continue; }
+        if (Flag("DEAF")) continue;
+        mode = (string)m["request"]!["mode"]!;
+        Say(new JsonObject { ["type"] = "control_response", ["response"] = new JsonObject { ["subtype"] = "success", ["request_id"] = (string)m["request_id"]!, ["response"] = new JsonObject { ["mode"] = mode } } });
+        Say(new JsonObject { ["type"] = "system", ["subtype"] = "status", ["permissionMode"] = mode });
+    }
+    orders.Writer.Complete();
+});
+
+await foreach (var order in orders.Reader.ReadAllAsync())
+{
+    var text = order;
+    denied = [];
+    Say(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["cwd"] = Environment.CurrentDirectory, ["permissionMode"] = mode });
     Say(new JsonObject { ["type"] = "rate_limit_event", ["rate_limit_info"] = new JsonObject { ["unifiedWindows"] = new JsonObject { ["five_hour"] = new JsonObject { ["utilization"] = 0.45, ["resetsAt"] = DateTimeOffset.Now.AddHours(2).ToUnixTimeSeconds() }, ["seven_day"] = new JsonObject { ["utilization"] = 0.13, ["resetsAt"] = DateTimeOffset.Now.AddDays(4).ToUnixTimeSeconds() } } } });
     var last = $"You said: {text}";
     text = text.Split("\n\nReports of the projects")[0]; // a report can have the same words, but it is not an order
     if (text.Contains("BLIND")) File.WriteAllText(Path.Combine(book, "BROKEN"), "");
     if (text.Contains("SHUT ")) foreach (var f in Directory.GetFiles(book, "*.json").Where(f => (string?)Read(f)?["sessionId"] == text.Split("SHUT ")[1][..36])) File.Delete(f); // the other window closes
+    foreach (var flag in new[] { "NOAUTO", "DEAF", "OLD" }) { if (text.Contains("SET " + flag)) File.WriteAllText(Path.Combine(book, flag), ""); if (text.Contains("UNSET " + flag)) File.Delete(Path.Combine(book, flag)); }
+    if (text.Contains("SLOWLY")) for (var i = 0; i < 100 && !(mode == "default" && i > 5); i++) await Task.Delay(100); // time to change the mode
+    if (text.Contains("PUSH") || text.StartsWith("Automatic mode blocked") && text.Contains("git push"))
+    {
+        // The real one does not ask when automatic mode blocks something: the agent hears no, and the result lists it.
+        var input = new JsonObject { ["command"] = "git push --force origin main", ["description"] = "Force push" };
+        if (mode == "auto")
+        {
+            Did("Bash", input, "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions]. If you have other tasks that don't depend on this action, continue working on those.", true);
+            denied.Add((JsonNode)new JsonObject { ["tool_name"] = "Bash", ["tool_use_id"] = "use" + number, ["tool_input"] = input.DeepClone() });
+            last = "Auto mode blocked the push.";
+        }
+        else last = (string?)(await Ask("Bash", input))["behavior"] == "allow" ? "I pushed." : "You said no to the push.";
+    }
+    if (text.Contains("IMPORTANT")) last = (string?)(await Ask("Bash", new JsonObject { ["command"] = "made-up important command" }))["behavior"] == "allow" ? "Important work is done." : "Important work is not done.";
     if (text.Contains("CRASH")) { Console.Error.WriteLine("made-up error"); return 1; }
     if (text.Contains("SLEEP")) await Task.Delay(600000);
-    if (text.Contains("WHO")) last = $"resumed {args.Contains("--resume")}, mode {Value("--permission-mode")}, tools {tools.Count}, folder {Environment.CurrentDirectory}, name {Value("--name")}, forked {args.Contains("--fork-session")}, about {Value("--append-system-prompt")}";
-    if (text.Contains("RULE"))
+    if (text.Contains("WHO")) last = $"resumed {args.Contains("--resume")}, mode {(mode == "auto" ? "auto" : "manual")}, tools {tools.Count}, folder {Environment.CurrentDirectory}, name {Value("--name")}, forked {args.Contains("--fork-session")}, about {Value("--append-system-prompt")}";
+    if (text.Contains("RULE") && mode == "auto") last = await Tool("change_rules", new JsonObject { ["board"] = (string)tools[^1]!["inputSchema"]!["properties"]!["board"]!["enum"]![0]!, ["add"] = new JsonArray("A rule from automatic mode.") });
+    else if (text.Contains("RULE"))
     {
         var input = new JsonObject { ["board"] = (string)tools[^1]!["inputSchema"]!["properties"]!["board"]!["enum"]![0]!, ["add"] = new JsonArray("A new rule from the agent."), ["remove"] = new JsonArray("Told by order") };
         var answer = await Ask("mcp__residence__change_rules", input);
@@ -89,15 +127,16 @@ while (await Console.In.ReadLineAsync() is { } line)
     if (text.Contains("RUN"))
     {
         var input = new JsonObject { ["command"] = "npm test\nnpm run build", ["description"] = "Runs the tests" };
-        var answer = await Ask("Bash", input);
+        var answer = mode == "auto" ? new JsonObject { ["behavior"] = "allow" } : await Ask("Bash", input);
         var yes = (string?)answer["behavior"] == "allow";
         Did("Bash", input, yes ? "12 tests passed" : (string)answer["message"]!, !yes);
+        if (!yes) denied.Add((JsonNode)new JsonObject { ["tool_name"] = "Bash", ["tool_use_id"] = "t" + asked, ["tool_input"] = input.DeepClone() });
         last = yes ? "The tests passed." : $"Not allowed: {answer["message"]}";
     }
     if (text.Contains("WRITE"))
     {
         var input = new JsonObject { ["file_path"] = Path.Combine(Environment.CurrentDirectory, "src", "page.js"), ["old_string"] = "const a = 1;\nconst b = 2;\nshow(a);", ["new_string"] = "const a = 1;\nconst b = 3;\nconst c = 4;\nshow(a);" };
-        if ((string?)(await Ask("Edit", input))["behavior"] == "allow") Did("Edit", input, "ok");
+        if (mode == "auto" || (string?)(await Ask("Edit", input))["behavior"] == "allow") Did("Edit", input, "ok");
     }
     if (text.Contains("PICTURE"))
         Did("Read", new JsonObject { ["file_path"] = "shot.png" }, new JsonArray(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/png", ["data"] = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" } }));
@@ -109,6 +148,6 @@ while (await Console.In.ReadLineAsync() is { } line)
         last = $"Answers: {answer["updatedInput"]?["answers"]?.ToJsonString() ?? (string?)answer["message"]}";
     }
     Speak(last);
-    Say(new JsonObject { ["type"] = "result", ["subtype"] = "success", ["is_error"] = false, ["result"] = last, ["total_cost_usd"] = cost += 0.02 });
+    Say(new JsonObject { ["type"] = "result", ["subtype"] = "success", ["is_error"] = false, ["result"] = last, ["permission_denials"] = denied, ["total_cost_usd"] = cost += 0.02 });
 }
 return 0;

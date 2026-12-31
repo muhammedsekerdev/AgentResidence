@@ -108,11 +108,48 @@ sealed class Agents : IDisposable
         var id = m.GetProperty("id").GetString()!;
         switch (m.GetProperty("act").GetString())
         {
-            case "say": Say(id, m); break;
+            case "say": modes[id] = Mode(m); Say(id, m); break;
+            case "mode": Change(id, Mode(m)); break;
             case "watch": Watch(m); break;
             case "answer": desk.Answer(id, m); break;
             case "stop": Stop(id); break;
         }
+    }
+
+    // ---------- who decides about permissions ----------
+    // "manual": Claude Code asks before it changes something. "auto": its own classifier decides which steps are ordinary,
+    // and blocks the others. These two are the only modes that this program ever asks for.
+
+    readonly Dictionary<string, string> modes = []; // what you want now, also for messages that still wait
+    static string Mode(JsonElement m) => Text(m, "mode") == "auto" ? "auto" : "manual";
+
+    void Change(string id, string mode)
+    {
+        modes[id] = mode;
+        if (!workers.TryGetValue(id, out var w) || w.Mode == mode) return;
+        if (w.Busy) SwitchAsync(w, mode); else Close(w); // the next message starts it again in the right mode
+    }
+
+    /// <summary>Changes a program in the middle of its work. If it does not say that automatic is off, we stop it.</summary>
+    async void SwitchAsync(Worker w, string mode)
+    {
+        w.Mode = mode;
+        var id = Guid.NewGuid().ToString("N");
+        var done = w.Switches[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = w.WriteAsync(new JsonObject { ["type"] = "control_request", ["request_id"] = id, ["request"] = new JsonObject { ["subtype"] = "set_permission_mode", ["mode"] = mode == "auto" ? "auto" : "default" } }.ToJsonString());
+        var ok = await Task.WhenAny(done.Task, Task.Delay(5000)) == done.Task && done.Task.Result;
+        w.Switches.Remove(id);
+        if (ok || w.Closing || workers.GetValueOrDefault(w.Id) != w) return;
+        if (mode == "auto") { if (w.Mode == "auto") w.Mode = "manual"; return; }
+        Stop(w.Id);
+        Post(w.Id, new { failed = "mode" });
+    }
+
+    /// <summary>Claude says in which mode it is. Your own settings must not make it freer than what you chose here.</summary>
+    void Check(Worker w, JsonNode message)
+    {
+        if ((string?)message["permissionMode"] is not { } mode || mode is "default" or "manual" or "plan" || mode == w.Mode) return;
+        if (w.Switches.Count == 0) SwitchAsync(w, w.Mode);
     }
 
     // ---------- one talk, two places: this game and Claude ----------
@@ -263,15 +300,16 @@ sealed class Agents : IDisposable
     {
         if (program is null) { Post(id, new { failed = "missing" }); return; }
         if (Text(m, "session") is { Length: > 0 } talk && !Yes(m, "now") && !Yes(m, "anyway") && Taken(id, talk)) { held.Add((id, m.Clone())); Post(id, new { held = true }); return; }
-        // Another job, other rules: the same talk goes on in a new process that knows them.
-        if (Yes(m, "fresh") && workers.TryGetValue(id, out var old) && !old.Busy) Close(old);
+        // Another job, other rules, another mode: the same talk goes on in a new process that knows them.
+        var mode = modes.GetValueOrDefault(id, "manual");
+        if (workers.TryGetValue(id, out var old) && !old.Busy && (Yes(m, "fresh") || old.Mode != mode)) Close(old);
         if (!workers.TryGetValue(id, out var w))
         {
             if (workers.Count >= AtTheSameTime && workers.Values.Where(w => !w.Busy).MinBy(w => w.Last) is { } free) Close(free);
             if (workers.Count >= AtTheSameTime) { waiting.Add((id, m.Clone())); Post(id, new { queued = true }); return; }
             var folder = Text(m, "folder") is { Length: > 0 } own ? own : home;
             if (!Directory.Exists(folder)) { Post(id, new { failed = "folder" }); return; }
-            try { w = Open(id, folder, m); }
+            try { w = Open(id, folder, m, mode); }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { Post(id, new { failed = e.Message }); return; }
         }
         w.Turns++;
@@ -284,12 +322,12 @@ sealed class Agents : IDisposable
     static string[] List(JsonElement m, string name) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? [.. v.EnumerateArray().Select(t => t.GetString()!)] : [];
     static string Text(JsonElement m, string name) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
 
-    Worker Open(string id, string folder, JsonElement m)
+    Worker Open(string id, string folder, JsonElement m, string mode)
     {
         var key = desk.Open(id, List(m, "team"), List(m, "boards"));
         List<string> arguments = [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--permission-mode", "manual", "--permission-prompt-tool", "mcp__residence__ask",
+            "--permission-mode", mode, "--permission-prompt-tool", "mcp__residence__ask",
             "--mcp-config", desk.Config, "--append-system-prompt", Text(m, "about"),
         ];
         if (Text(m, "name") is { Length: > 0 } name) arguments.AddRange(["--name", name]);
@@ -308,7 +346,7 @@ sealed class Agents : IDisposable
         info.Environment["MCP_TOOL_TIMEOUT"] = "86400000";
         info.Environment["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] = "0";
         info.Environment["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"] = "0";
-        var w = workers[id] = new Worker(id, key, Process.Start(info)!);
+        var w = workers[id] = new Worker(id, key, Process.Start(info)!) { Mode = mode };
         group.Add(w.Process);
         _ = ListenAsync(w);
         return w;
@@ -326,6 +364,12 @@ sealed class Agents : IDisposable
                 if (message is not JsonObject || w.Closing) continue; // a stopped agent has nothing to say any more
                 w.Last = DateTime.UtcNow;
                 var kind = (string?)message["type"];
+                if (kind == "control_response")
+                {
+                    if ((string?)message["response"]?["request_id"] is { } change && w.Switches.TryGetValue(change, out var wait)) wait.TrySetResult((string?)message["response"]?["subtype"] == "success");
+                    continue;
+                }
+                if (kind == "system") Check(w, message);
                 if (kind == "result") w.Turns = Math.Max(0, w.Turns - 1);
                 if (shared.TryGetValue(w.Id, out var s)) s.Ended = w.Last;
                 if (kind is "system" or "assistant" or "user" or "result" or "rate_limit_event") Post(w.Id, new { line = message });
@@ -385,6 +429,8 @@ sealed class Agents : IDisposable
         public Process Process => process;
         public int Turns;
         public bool Closing;
+        public string Mode = "manual";
+        public readonly Dictionary<string, TaskCompletionSource<bool>> Switches = [];
         public DateTime Last = DateTime.UtcNow;
         public bool Busy => Turns > 0;
 
