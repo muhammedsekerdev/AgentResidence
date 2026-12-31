@@ -10,18 +10,23 @@
 - The manager talks with ready sentences. A model runs only when you write, or when you press "Özet ver" (give a summary).
 - The app never says yes to a permission request. It shows all details and you decide.
 
-## Now: one sample office
+## Now
 
-One project office and the room of the Patron, with two people. We build other rooms only after this one is approved.
+Real agents are not connected yet: news, requests, orders and the code on the screens are samples.
 
-- Good news walks to you. A permission request runs to you.
-- The board in the office shows the rules of that project. The text is only a sample now.
-- Rules for one person are sticky notes at that person's desk, one note for each rule.
+- **The first day.** You describe yourself and the head coordinator, then mark your projects in a list. The app reads this list from the folders of Claude Code on your computer: only the name, the path and one sentence of the README. You can add another folder or write by hand.
+- **Offices.** Each project gets its own room. Your answers choose the topic, color and floor. There are six topics: books and travel, strategy and games, learning, shop, data and finance, general. The game stays open while the rooms are built: first you wait in your room, and the "maintenance" wall of each office goes away when it is ready.
+- **Your room** is for the whole residence. The head coordinator works there, and there is a tall mirror.
+- **New people** get ready behind the door of the break room. The sign shows the name. Then they walk to their desk.
+- **Orders** go from you to the head coordinator, then to the coordinator of the project, then to the workers.
+- **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens.
+- **Kitchen** in the corridor, with a double teapot and thin tea glasses.
+- **Turkish and English.** All words are in one file, `words.js`.
 
 ## First version
 
 1. **Projects.** Choose projects. Each one becomes an office.
-2. **A new office.** The app asks a few questions about the project and builds a room for its topic. While it is built, you wait in the manager's room and the door stays closed. The light of the room is calculated in this time.
+2. **A new office.** The app asks a few questions about the project and builds a room for its topic. While the first office is built, you wait in your room and the door stays closed. The light of the room is calculated in this time.
 3. **Waiting is not boring.** You see the work through the window and there is a small game on the desk. Now and then the tea lady comes and asks if you want tea.
 4. **People.** Every person except you is one real Claude Code agent: the screen shows the code of that agent, and permission requests and orders belong to that agent. The team file keeps one place for the session of each person. One coordinator and up to four workers in an office, and one head coordinator in your room. "Automatic" gives everybody a look, or you choose hair and clothes.
    Give a photo of a person, height and weight, and a sentence like "bigger eyes, thick eyebrows": the drawing tries to look like that person, in the style of the game. Your sentence is more important than the photo. The photo stays on this computer. Claude must look at the photo for this, so it works after the connection to Claude Code, and the app asks before it sends the photo.
@@ -56,4 +61,4 @@ If walking or animation becomes too hard here, Godot is the next choice. The cod
 - Everything in the sample is made by our own code. No model, picture or sound was downloaded.
 - We do not use VRoid parts: their terms need a separate license for apps where people combine parts into new characters.
 - If we need ready models later, we take only CC0 or clearly allowed ones, ask first, and write them in `CREDITS.md`.
-- All people are adults, wear office clothes, and do not look like a known character or a real person.
+- The people in the app are adults, wear office clothes, and do not look like a known character. A player can describe a real person, for example themselves. That description and the photo stay on the player's computer. Use the look of another person only if this person agrees.
