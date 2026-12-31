@@ -10,6 +10,8 @@ import { Crew, STUDIO } from './crew.js';
 import { You } from './you.js';
 import { Mirror } from './mirror.js';
 import { Gadgets } from './gadgets.js';
+import { Sound } from './sound.js';
+import { Tea } from './tea.js';
 import { lang, speak, T } from './words.js';
 
 const ask = new URLSearchParams(location.search), host = window.chrome?.webview, wait = ms => new Promise(r => setTimeout(r, ms));
@@ -63,7 +65,7 @@ game.goOn = () => {
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
 const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: !ask.has('missing'), keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
-const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
+game.sound = new Sound(game); const tea = game.tea = new Tea(game); const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
 
 // ---------- how many pictures in a second ----------
 const rateBox = document.getElementById('rate'), meter = { since: 0, n: 0, slow: 0, last: 0 };
@@ -77,14 +79,14 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - last)); last = t; const ease = 1 - Math.exp(-dt * 3.2), { view } = state;
   now.eye.lerp(goal.eye, ease); now.at.lerp(goal.at, ease); if (Math.abs(camera.fov - goal.fov) > .01) { camera.fov += (goal.fov - camera.fov) * ease; camera.updateProjectionMatrix() }
   you.findScreen(); if (you.zoom) you.lookClose(dt); else if (you.walking) { you.step(dt); camera.position.copy(you.eye); camera.rotation.set(you.pitch, you.turn, 0, 'YXZ') } else { camera.position.copy(now.eye); if (view === 'desk' && !ask.has('shot')) { camera.position.x += Math.sin(t * .5) * .008; camera.position.y += Math.sin(t * .9) * .004 } camera.up.set(0, 1, 0); camera.lookAt(now.at) }
-  camera.updateMatrixWorld(); floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump); gadgets.update(dt);
+  camera.updateMatrixWorld(); floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump); gadgets.update(dt); tea.update(dt);
   const works = floor.rooms.filter(r => r.seen).flatMap(r => Object.values(r.works)); for (const w of works) w.debt = (w.debt ?? 0) + dt; const w = works[turn++ % (works.length || 1)]; if (w) { w.tick(Math.min(2, w.debt)); w.debt = 0 } // one screen for each frame
   if (mirror.on) you.showBody(dt, floor.boss); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = floor.boss.seen && mirror.seen(camera); count(ms);
 }
 Object.assign(game, { frame, draw, viewOf, resize });
 const mark = () => { for (const b of document.querySelectorAll('[data-do]')) { const [what, value] = b.dataset.do.split(':'); if (what in state) b.setAttribute('aria-pressed', state[what] === value) } };
-for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => gadgets.use(v) })[what](value) };
-game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), sound: () => { game.sound.volume(game.sound.loud ? 0 : .7); showSound() }, lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => gadgets.use(v) })[what](value) };
+const showSound = () => document.querySelector('[data-do^=sound]').setAttribute('aria-pressed', game.sound.loud > 0); showSound(); game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
 if (repaint) { for (const { name, canvas } of painted) send('file', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: .9 })).arrayBuffer())); await wait(1500); tell({ type: 'end', ok: true }) }
 // Nobody chose a level yet: time a few frames, and take a lighter level if this card would not reach 300 in a second.
 if (!ask.has('quality') && !localStorage.quality) { const timer = new THREE.GPUTimer(renderer), all = []; for (let i = 0; i < 50; i++) { await new Promise(requestAnimationFrame); timer.begin(); picture.draw(); all.push((await timer.end())?.delta ?? 0) } const ms = all.slice(36).sort((a, b) => a - b)[7]; note(`graphics card needs ${ms.toFixed(2)} ms for one frame`); if (ms > 3) game.setQuality('low'); mark() }
