@@ -30,13 +30,26 @@ export class Gadgets {
   // ---------- every agent and what it does ----------
   agents() {
     const { team, crew } = this.game, { link } = crew, state = r => { const p = crew.personOf(r); if (!p) return ['wait', T('Hazırlanıyor')]; if (p.news?.urgent || p.mail.some(n => n.urgent)) return ['ask', T('Seni bekliyor')]; if (link.busy(r)) return ['on', T('Çalışıyor')]; if (r.agent?.tasks?.length) return ['wait', T('Ekibini bekliyor')]; if (p.news || p.mail.length || link.reports.has(r)) return ['ask', T('Haberi var')]; return ['', T('Boşta')] };
-    const row = r => { const [kind, text] = state(r); return { record: r, kind, text, now: r.agent?.now?.text ?? r.agent?.last ?? '' } }, groups = [{ name: T('Rezidans'), rows: [team.chief].filter(Boolean).map(row) }, ...team.projects.map(q => ({ name: q.name, rows: [team.managerOf(q), ...team.workersOf(q)].filter(Boolean).map(row) }))]; return groups.filter(g => g.rows.length);
+    const row = r => { const [kind, text] = state(r); return { record: r, kind, text, ...this.duty(r), now: r.agent?.now?.text ?? r.agent?.last ?? '' } }, groups = [{ name: T('Rezidans'), rows: [team.chief].filter(Boolean).map(row) }, ...team.projects.map(q => ({ name: q.name, rows: [team.managerOf(q), ...team.workersOf(q)].filter(Boolean).map(row) }))]; return groups.filter(g => g.rows.length);
+  }
+  /** What is this person for? The job that you wrote. A talk from Claude brings its title, and the title says more than the short job that was made of it. */
+  duty(r) {
+    const job = T(r.answers.job ?? '').trim(), title = this.game.crew.link.titleOf(r).trim(), plain = !job || [T('Koordinatör'), T('Çalışan'), 'Koordinatör', 'Çalışan'].includes(job), what = title && (title.startsWith(job) || plain && r.agent?.kept) ? title : job, role = r.role === 'manager' && !leads(what) ? T('Koordinatör') : '';
+    return { role, what, title: title === what ? '' : title };
   }
   refresh() { this.old = true }
+  /** The screen on your desk: one heading for each project, and everybody with a name, a title and what they do now. */
   redraw() {
-    this.old = false; if (!this.pcView) return; const groups = this.agents(), all = groups.flatMap(g => g.rows), n = k => all.filter(r => r.kind === k).length, { pen, map, w, h } = this.pcView; pen.fillStyle = '#131a2b'; pen.fillRect(0, 0, w, h); pen.textAlign = 'left'; pen.textBaseline = 'middle'; pen.fillStyle = '#eef2ff'; pen.font = '600 52px "Segoe UI"'; pen.fillText(T('Ajanlar'), 50, 70); pen.font = '30px "Segoe UI"'; pen.fillStyle = '#93a1c6'; pen.fillText(T('{0} çalışıyor · {1} seni bekliyor', n('on'), n('ask')), 330, 74, 900);
-    const many = all.length > 18, across = many ? 4 : 3, wide = many ? 300 : 400, high = many ? 64 : 94; // more people get smaller cards
-    all.slice(0, many ? 36 : 18).forEach((r, i) => { const x = 50 + (i % across) * wide, y = 130 + Math.floor(i / across) * high, h = high - 14, w = wide - 20; pen.fillStyle = '#1d2740'; pen.fillRect(x, y, w, h); pen.fillStyle = colors[r.kind]; pen.fillRect(x, y, 8, h); pen.fillStyle = '#eef2ff'; pen.font = `600 ${many ? 22 : 28}px "Segoe UI"`; pen.fillText(r.record.answers.name, x + 26, y + h * .34, w - 50); pen.fillStyle = '#93a1c6'; pen.font = `${many ? 18 : 23}px "Segoe UI"`; pen.fillText(r.text, x + 26, y + h * .72, w - 50) }); map.needsUpdate = true;
+    this.old = false; if (!this.pcView) return; const groups = this.agents(), all = groups.flatMap(g => g.rows), n = k => all.filter(r => r.kind === k).length, { pen, map, w, h } = this.pcView, write = (text, x, y, room, font, color) => { pen.font = font; pen.fillStyle = color; pen.fillText(fit(pen, text, room), x, y) };
+    pen.fillStyle = '#131a2b'; pen.fillRect(0, 0, w, h); pen.textAlign = 'left'; pen.textBaseline = 'middle'; write(T('Ajanlar'), 30, 40, 260, '600 42px "Segoe UI"', '#eef2ff'); write(T('{0} çalışıyor · {1} seni bekliyor', n('on'), n('ask')), 300, 43, 940, '28px "Segoe UI"', n('ask') ? '#ff9b74' : '#93a1c6');
+    const top = 78, { size, columns } = plan(groups, h - top - 8), { row, name, small } = size, wide = (w - 40) / size.columns; this.shown = columns.flat(); columns.forEach((list, c) => {
+      const x = 20 + c * wide, W = wide - 16; let y = top; for (const item of list) {
+        if (item.head) { const { head } = item, asks = head.rows.filter(r => r.kind === 'ask').length, H = size.head, mark = asks ? H * .72 : 0; write(head.name, x + 2, y + H * .56, W - mark - 10, `600 ${name}px "Segoe UI"`, '#ffb070'); if (asks) { pen.fillStyle = colors.ask; pen.beginPath(); pen.arc(x + W - mark / 2, y + H * .54, mark / 2, 0, 7); pen.fill(); pen.textAlign = 'center'; write(String(asks), x + W - mark / 2, y + H * .56, mark, `600 ${small}px "Segoe UI"`, '#fff'); pen.textAlign = 'left' } y += H; continue }
+        if (item.more) { write(T('+{0} kişi daha', item.more), x + 16, y + size.head * .5, W - 20, `${small}px "Segoe UI"`, '#93a1c6'); y += size.head; continue }
+        const { r } = item, H = row - 5; pen.fillStyle = r.kind === 'ask' ? '#4a2a2b' : '#1d2740'; pen.fillRect(x, y, W, H); pen.fillStyle = colors[r.kind]; pen.fillRect(x, y, 7, H); pen.font = `${small}px "Segoe UI"`; const state = Math.min(W * .5, pen.measureText(r.text).width);
+        pen.textAlign = 'right'; write(r.text, x + W - 8, y + H * .3, W * .5, pen.font, tones[r.kind]); pen.textAlign = 'left'; write(r.record.answers.name, x + 16, y + H * .3, W - state - 34, `600 ${name}px "Segoe UI"`, '#eef2ff'); write([r.role, r.what].filter(Boolean).join(' · '), x + 16, y + H * .74, W - 24, `${small}px "Segoe UI"`, '#b4c0e4'); y += row;
+      }
+    }); map.needsUpdate = true;
     if (this.open === 'pc' && this.app === 'agents') this.showAgents();
   }
 
@@ -89,7 +102,8 @@ export class Gadgets {
   showAgents() {
     this.game.crew.link.readTitles();
     const { crew } = this.game, at = this.main.scrollTop, talk = r => { this.leave(); setTimeout(() => crew.openTalk(r), 50) };
-    this.main.className = 'agents'; this.main.replaceChildren(...this.agents().map(g => el('section', {}, el('h2', { textContent: g.name }), ...g.rows.map(r => el('article', { className: r.kind }, r.record.picture ? el('img', { src: r.record.picture, alt: '' }) : '', el('div', {}, el('b', { textContent: r.record.answers.name }), ` ${T(r.record.answers.job)}`, crew.link.titleOf(r.record) ? el('span', { className: 'title', textContent: crew.link.titleOf(r.record) }) : '', el('p', { textContent: r.now.length > 240 ? r.now.slice(0, 239) + '…' : r.now })), el('i', { textContent: r.text }), button(T('Konuş'), () => talk(r.record)), ...(crew.link.busy(r.record) ? [button(T('İşi durdur'), () => crew.link.stop(r.record), { className: 'red' })] : [])))))); this.main.scrollTop = at;
+    const line = r => { const short = r.now.length > 240 ? r.now.slice(0, 239) + '…' : r.now, { record } = r; return el('article', { className: r.kind }, record.picture ? el('img', { src: record.picture, alt: '' }) : '', el('div', {}, el('b', { textContent: record.answers.name }), r.role ? el('small', { textContent: r.role }) : '', el('span', { className: 'title', textContent: [r.what, record.agent?.kept && r.title].filter(Boolean).join(' · ') }), short ? el('p', {}, el('em', { textContent: (record.agent?.now ? T('Şimdi') : T('Son sözü')) + ': ' }), short) : ''), el('i', { textContent: r.text }), button(T('Konuş'), () => talk(record)), ...(crew.link.busy(record) ? [button(T('İşi durdur'), () => crew.link.stop(record), { className: 'red' })] : [])) };
+    this.main.className = 'agents'; this.main.replaceChildren(...this.agents().map(g => { const asks = g.rows.filter(r => r.kind === 'ask').length; return el('section', {}, el('h2', { textContent: g.name }, asks ? el('span', { className: 'asks', textContent: T('{0} kişi seni bekliyor', asks) }) : ''), ...g.rows.map(line)) })); this.main.scrollTop = at;
   }
   /** The first page of the day opens by itself. */
   browse() { if (this.open !== 'pc') return; this.app = 'web'; if (!this.state.pc.tabs.length && !this.asked) { this.asked = true; this.tell('pc', 'open', { url: this.home.pc }) } this.showBrowser(); this.layout() }
@@ -110,4 +124,21 @@ export class Gadgets {
     if (frame) return this.frame(frame); this.state[on] = event; if (on === 'pc') { if (event.tabs.length) this.asked = false; else if (this.open === 'pc' && this.app === 'web' && !this.asked) { this.app = 'agents'; this.showPc() } if (this.open === 'pc' && this.app === 'web') this.showBrowser() } else if (this.open === 'tv' && this.input && document.activeElement !== this.input) this.input.value = event.url ?? ''; this.layout();
   }
 }
+// ---------- the list on the screen: big letters for a small team, smaller ones when there are many people ----------
+const leads = text => [text.toLowerCase(), text.toLocaleLowerCase('tr')].some(t => /ko+rdinat|coordinat/.test(t));
+function fit(pen, text, room) { if (pen.measureText(text).width <= room) return text; let a = 0, b = text.length; while (a < b) { const m = (a + b + 1) >> 1; if (pen.measureText(text.slice(0, m).trimEnd() + '…').width <= room) a = m; else b = m - 1 } return text.slice(0, a).trimEnd() + '…' }
+const sizes = [[2, 96, 58, 38, 32], [3, 82, 50, 34, 29], [3, 76, 47, 32, 28], [3, 70, 44, 30, 26], [3, 60, 38, 26, 23], [4, 56, 36, 25, 22], [4, 50, 32, 23, 20], [5, 50, 32, 22, 20], [5, 43, 28, 20, 18]].map(([columns, row, head, name, small]) => ({ columns, row, head, name, small }));
+/** Groups stay together when there is room. A long group goes on in the next column, with its name again. null: it does not fit. */
+function lay(groups, size, high, split) {
+  const columns = [[]]; let y = 0; const next = () => { columns.push([]); y = 0 }, put = (item, h) => { columns.at(-1).push(item); y += h }; for (const g of groups) {
+    const { head, row } = size, all = head + g.rows.length * row + (g.more ? head : 0); if (y && y + all > high && (!split && all <= high && columns.length < size.columns || y + head + row > high)) next(); put({ head: g }, head);
+    for (const r of g.rows) { if (y + row > high) { next(); put({ head: g }, head) } put({ r }, row) } if (g.more) { if (y + head > high) { next(); put({ head: g }, head) } put({ more: g.more }, head) } if (y) y += 6;
+  } return columns.length <= size.columns ? columns : null;
+}
+/** The biggest letters that fit. When nothing fits, the biggest teams get shorter, and a line says how many are left out. Who waits for you stays. */
+export function plan(groups, high) {
+  for (const size of sizes) { const columns = lay(groups, size, high) ?? (size.columns > 3 ? lay(groups, size, high, true) : null); if (columns) return { size, columns } } const size = sizes.at(-1), less = groups.map(g => ({ ...g, rows: [...g.rows], more: 0 }));
+  for (;;) { const g = less.reduce((a, b) => b.rows.length > a.rows.length ? b : a), i = g.rows.findLastIndex(r => r.kind !== 'ask'); if (g.rows.length < 2) { const columns = lay(less, { ...size, columns: 99 }, high).slice(0, size.columns); columns.at(-1).splice(-3); columns.at(-1).push({ more: groups.flatMap(q => q.rows).length - columns.flat().reduce((n, i) => n + (i.r ? 1 : i.more ?? 0), 0) }); return { size, columns } } g.rows.splice(i < 0 ? g.rows.length - 1 : i, 1); g.more++; const columns = lay(less, size, high); if (columns) return { size, columns } }
+}
+const tones = { on: '#6fd6ad', ask: '#ff9b74', wait: '#e6c56a', '': '#8290b8' };
 const colors = { on: '#2f9f74', ask: '#e4683c', wait: '#c9a13c', '': '#56618a' };
