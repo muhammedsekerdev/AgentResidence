@@ -58,6 +58,7 @@ while (await Console.In.ReadLineAsync() is { } line)
     Say(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["cwd"] = Environment.CurrentDirectory });
     Say(new JsonObject { ["type"] = "rate_limit_event", ["rate_limit_info"] = new JsonObject { ["unifiedWindows"] = new JsonObject { ["five_hour"] = new JsonObject { ["utilization"] = 0.45, ["resetsAt"] = DateTimeOffset.Now.AddHours(2).ToUnixTimeSeconds() }, ["seven_day"] = new JsonObject { ["utilization"] = 0.13, ["resetsAt"] = DateTimeOffset.Now.AddDays(4).ToUnixTimeSeconds() } } } });
     var last = $"You said: {text}";
+    text = text.Split("\n\nReports of the projects")[0]; // a report can have the same words, but it is not an order
     if (text.Contains("CRASH")) { Console.Error.WriteLine("made-up error"); return 1; }
     if (text.Contains("SLEEP")) await Task.Delay(600000);
     if (text.Contains("WHO")) last = $"resumed {args.Contains("--resume")}, mode {Value("--permission-mode")}, tools {tools.Count}, folder {Environment.CurrentDirectory}, name {Value("--name")}, forked {args.Contains("--fork-session")}, about {Value("--append-system-prompt")}";
