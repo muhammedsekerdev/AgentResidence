@@ -29,7 +29,7 @@ renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.Li
 await renderer.init(); const lap = (() => { let from = performance.now(); return name => { const n = performance.now(); note(`  ${name}: ${Math.round(n - from)} ms`); from = n } })(); note(`page and renderer: ${Math.round(performance.now())} ms`);
 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .05, 1800), canvas = renderer.domElement;
-const team = new Team(host, tell, !testing || ask.has('first')); await team.read(); if (testing && ask.has('chief') && team.chief) Object.assign(team.chief.answers, JSON.parse(ask.get('chief'))); if (ask.has('empty')) { team.projects = []; team.people = [] }
+const team = new Team(host, tell, (!testing || ask.has('first')) && !ask.has('sample')); await team.read(); if (ask.has('sample')) team.pretend(ask.get('sample')); if (testing && ask.has('chief') && team.chief) Object.assign(team.chief.answers, JSON.parse(ask.get('chief'))); if (ask.has('empty')) { team.projects = []; team.people = [] }
 const materials = await makeMaterials(); lap('textures'); const city = buildCity(); scene.add(city.group); lap('town');
 const files = { async read(name) { for (const from of ['./assets/light/', './data/light/']) { const r = await fetch(from + name).catch(() => null); if (r?.ok) return r } return null }, async keep(name, bytes) { send(ask.has('bake') ? 'file' : 'light', name, bytes) } };
 const light = new Light(renderer, city, materials, files, note), floor = new Residence(scene, materials, light, note);

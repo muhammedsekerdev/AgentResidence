@@ -20,7 +20,8 @@ export class Voice {
   async talk() {
     if (this.talking) return; this.talking = true; if (this.stream) return this.show(T('Konuşuyorsun'));
     if (this.asking) return; this.asking = true; this.show(T('Mikrofon açılıyor…'));
-    try { const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: RATE, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); if (!this.online.on) { for (const t of stream.getTracks()) t.stop(); return this.show('') } this.stream = stream; this.idle = 0; this.record(stream); this.show(this.talking ? T('Konuşuyorsun') : '') }
+    try { if ((await navigator.permissions.query({ name: 'microphone' })).state === 'prompt') this.online.game.you.release(); // you need the mouse to answer the question of Windows
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: RATE, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); if (!this.online.on) { for (const t of stream.getTracks()) t.stop(); return this.show('') } this.stream = stream; this.idle = 0; this.record(stream); this.show(this.talking ? T('Konuşuyorsun') : '') }
     catch (e) { this.talking = false; this.show(''); this.online.say(e.name === 'NotFoundError' ? T('Mikrofon bulunamadı.') : T('Mikrofona izin verilmedi. Windows ayarlarından açabilirsin.'), 6) } finally { this.asking = false }
   }
   quiet() { if (!this.talking) return; this.talking = false; this.idle = 0; if (!this.asking) this.show('') }

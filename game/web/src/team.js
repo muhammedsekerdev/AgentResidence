@@ -15,6 +15,11 @@ export class Team {
     this.people = found.people; this.projects = found.projects ?? []; this.rules = found.rules ?? this.rules; this.costs = found.costs; this.things = found.things ?? []; this.online = found.online;
   }
   save() { if (!this.real) return; const data = JSON.stringify({ version: this.version, rules: this.rules, projects: this.projects, people: this.people, costs: this.costs, things: this.things, online: this.online }); this.host ? this.tell({ type: 'save', data }) : localStorage.team = data }
+  /** A made-up team for trying the online building: `sample=1` and `sample=2` are two different companies. No claude runs, and nothing is saved. */
+  pretend(which) {
+    const second = which === '2'; this.online = { name: second ? 'Defne' : 'Muhtar', company: second ? 'Fırın' : 'közcan' }; if (!second) return; Object.assign(this.patron.answers, { name: 'Defne', gender: 'kadin', height: 168, weight: 60, hair: 'uzun', hairColor: 'kizil', beard: 'yok', outfit: 'kazak', color: 'yesil', glasses: true, seed: 71 }); this.projects[2].hidden = true;
+    this.things = [{ kind: 'sofa', color: 3, room: 'hall', x: 4, y: 0, z: .75, turn: 0 }, { kind: 'tv', color: 0, room: 'boss', x: 2.6, y: 0, z: 4.1, turn: -2.6 }];
+  }
   useSample() {
     this.projects = sampleProjects(); const look = (name, job, gender, more) => ({ name, job, gender, ...more }); this.people = [person('patron', sample.patron), person('chief', look('Ece', T('Ana koordinatör'), 'kadin', { height: 170, weight: 64, hair: 'uzun', hairColor: 'kumral', skin: 'acik', eyes: 'kahve', outfit: 'gomlek', color: 'krem', seed: 12 }))];
     const add = (p, manager, ...workers) => { this.people.push(person('manager', manager, { project: p.id })); workers.forEach((w, seat) => this.people.push(person('worker', w, { project: p.id, seat }))) }, [a, b, c] = this.projects;
