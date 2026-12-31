@@ -25,7 +25,7 @@ Requests come through `--permission-prompt-tool`. This is a small MCP server ins
 - An agent can also take over a talk that you already have in Claude Code. The game shows the titles of the talks of a project, and you choose a look for each one. It goes on with `--resume`, without a copy, so the agent remembers everything, and what you write in the game goes to the same talk.
 - One team can have talks in more than one folder. The list shows the talks of the chosen folder first, then the talks of all folders inside it and of the folders above it. On the way up it stops at general places (a drive, your home folder, Documents, Desktop) and at a folder that only collects projects: no git repository itself, and two or more other projects in it. The real folder of a talk comes from its file.
 - Every agent starts in the folder of its own talk. The game asks you once for each new folder, before anything starts there. An office saves the folders that you said yes to.
-- The processes run with `--permission-mode manual`. Rules that you wrote in your own Claude Code settings still count, so things that you allowed there come without a question.
+- The processes run with `--permission-mode manual`, or with `auto` if you choose that, see [Automatic mode](#automatic-mode). Rules that you wrote in your own Claude Code settings still count, so things that you allowed there come without a question.
 - Every agent has its own random key. The key goes through the environment of that process, not through the command line. A request with an `Origin` header (a web page) is refused.
 - The page can answer only "yes", "no", or the answers to a question. It cannot change what the agent asked for.
 - The coordinator has one more tool, `give_task`. It starts a turn of a worker, and that worker asks you like everybody else.
@@ -38,6 +38,31 @@ Requests come through `--permission-prompt-tool`. This is a small MCP server ins
 - An answer can take hours. The server sends a sign of life every 15 seconds, and the time limits for silent tools are switched off for these processes.
 
 Tested with a pretend program (`game/test/pretend.cs`, costs nothing): the whole way of an order, yes, no with a reason, questions, stop, go on, an error, seven agents at once, and the way of the reports to you. Tested with the real one and a small model: an order, a task, a change after a yes, a command after a no, the end, and an answer after six minutes.
+
+## Automatic mode
+
+Every agent asks for everything until you change it. In the team window (**Ekip**) you can choose "Automatic permission" for the whole residence, and in the form of each person "like the residence", "always ask" or "automatic". Before the first time you read what it means. Only this click switches it on. Orders, rules, agents and tools cannot.
+
+It is the own automatic mode of Claude Code, `--permission-mode auto`. The game has no list of allowed commands and never says yes for you. It asks for only two modes, `manual` and `auto`, and never for one that skips the checks.
+
+What the documentation says ([permission modes](https://code.claude.com/docs/en/permission-modes), [the messages of the SDK](https://code.claude.com/docs/en/agent-sdk/typescript), read on 2026-12-31):
+
+- All plans have it. An organization can switch it off. The model must be Opus 4.6 or later, Sonnet 4.6 or later, Haiku 5.5, or a Fable model. If it is not possible, Claude Code starts in manual mode.
+- Reading, changes in the project folder and ordinary commands run without a question. That includes a normal `git push` to the repository of the project. A classifier blocks risky steps, for example a force push, `git reset --hard`, deleting files that were there before, or downloading and running code. It can be wrong in both directions.
+- A blocked step does **not** come to our permission tool. The agent only hears "no" and goes on with other work. With a permission tool there is no message about it either. The list `permission_denials` in the `result` message is the only sure place.
+- After 3 blocks in a row, or 20 in all, Claude Code asks our permission tool again.
+- The classifier reads the messages to the agent. If you write yourself that one exact step is allowed, it can let it pass. An order from the coordinator is also a message, so in automatic mode the words of the coordinator can count like yours.
+
+What the game does with it:
+
+- When a turn ends with blocked steps, the agent runs to you and shows each step completely, with the reason from Claude. The result of the work waits until you answer. "Do it and ask me" starts one turn in manual mode: the agent tries the step again and you get the normal permission card. "No" ends it, and a reason goes to the agent. This also survives a restart of the game.
+- Requests that still reach our tool, and questions, come to you as before.
+- The rules on the boards change only after your yes. In automatic mode Claude Code could start that tool without a question, so `Desk.cs` asks by itself.
+- Switching off works in the middle of a turn: the program gets `set_permission_mode`, as the SDK does it. If it does not confirm this in 5 seconds, the game stops the work and tells you. A command that already runs may still finish.
+- The first line of every turn says the real mode, and the game shows that one. If Claude did not give the automatic mode, you hear it once and the agent asks for everything. Choose the mode again to try it again.
+- The mode is not part of the online building. Nothing about it goes over the network.
+
+Tested with the real program (2.1.358, Sonnet 5.6, one short trial in a made-up project, 0.08 dollars): a new file and a commit without a question, a blocked force push that was only in `permission_denials`, the change to manual between two turns, and then a request for a simple command. Tested only with the pretend program: the change in the middle of a turn, "do it and ask me", an account without the mode, an old version, and a question from the agent in automatic mode.
 
 ## One talk, two places
 

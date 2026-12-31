@@ -1,6 +1,7 @@
 // Every person is a real agent: one Claude Code session. This file decides who hears what. The program (Agents.cs)
 // starts `claude` and passes the messages. Nothing starts before the Patron writes something and says yes to the project.
 import { Costs } from './costs.js';
+import { Modes } from './modes.js';
 import { Reports } from './reports.js';
 import { lang, languages, T } from './words.js';
 
@@ -8,6 +9,7 @@ export const short = (t, n = 90) => t.length > n ? t.slice(0, n - 1) + '…' : t
 /** Letters that nobody can see could hide something in a request, so they become visible. */
 export const honest = text => String(text).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, c => c === '\r' ? '' : `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`);
 
+const FILES = ['Write', 'Edit', 'MultiEdit'], wordsOf = c => Array.isArray(c.content) ? c.content.map(p => p.text ?? '').join('\n') : String(c.content ?? '');
 /** Two spellings of one folder. */
 const same = (a, b) => { const plain = p => String(p ?? '').replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase(); return plain(a) === plain(b) };
 
@@ -21,7 +23,7 @@ const edits = input => input.edits ?? [input], diffOf = (tool, input) => tool ==
 const wrap = (text, n = 100) => String(text).split('\n').flatMap(line => { const out = []; let now = ''; for (const w of line.split(' ')) { if (now && now.length + w.length + 1 > n) { out.push(now); now = w } else now = now ? now + ' ' + w : w; while (now.length > n) { out.push(now.slice(0, n)); now = now.slice(n) } } out.push(now); return out });
 
 export class Link {
-  constructor(crew) { this.crew = crew; this.game = crew.game; this.tools = new Map(); this.asked = new Map(); this.unsure = new Map(); this.pictures = 0; this.signedIn = false; this.sent = 0; this.titles = new Map(); this.reports = new Reports(this) }
+  constructor(crew) { this.crew = crew; this.game = crew.game; this.tools = new Map(); this.asked = new Map(); this.unsure = new Map(); this.pictures = 0; this.signedIn = false; this.sent = 0; this.titles = new Map(); this.reports = new Reports(this); this.modes = new Modes(this); this.put = new Set(); this.why = new Map() }
   get team() { return this.game.team }
   get costs() { return this.money ??= new Costs(this.team) }
   /** In the test pictures nobody is real. */
@@ -43,7 +45,7 @@ export class Link {
     while (!this.signedIn) { const c = await game.question('claude'); if (c?.found && c.signedIn) { this.signedIn = true; break } if (!await this.asking(done => maker.notice(c?.found ? { title: T('Claude Code girişi yok'), text: [T('Bir terminal aç, claude yaz ve girişini orada yap. Bu uygulama şifre ya da anahtar sormaz.')] } : { title: T('Claude Code bulunamadı'), text: [T('Ajanlar, bilgisayarında kurulu Claude Code ile çalışır. code.claude.com adresinden kurup yeniden dene.')] }, { yes: T('Yeniden dene'), done }))) return false }
     if (!project) return true; if (!project.path) { const found = await game.question('folder', T('Projenin klasörünü seç')); if (!found?.path) return false; project.path = found.path; this.team.save() }
     const all = people.length ? people.map(r => this.folderOf(r)) : [project.path], fresh = all.filter((f, i) => !this.trusts(project, f) && all.findIndex(g => same(f, g)) === i); if (!fresh.length) return true; const files = (await Promise.all(fresh.map(async f => (await game.question('loads', '', { folder: f }) ?? []).map(n => fresh.length > 1 ? `${nameOf(f)}\\${n}` : n)))).flat();
-    const yes = await this.asking(done => maker.notice({ title: T('{0} ajanları çalışsın mı?', project.name), text: [fresh.length > 1 ? T('Ajanlar bu klasörlerde çalışır:') : T('Ajanlar bu klasörde çalışır:')], code: fresh.join('\n'), more: [T('Komut çalıştırmadan ya da dosya değiştirmeden önce sana sorarlar. Claude Code ayarlarında önceden izin verdiklerini sormazlar.'), ...(files.length ? [T('Projede şu ayarlar var ve Claude Code bunları da kullanır: {0}. İçlerinde kendiliğinden çalışan komutlar (hook) olabilir.', files.join(', '))] : []), T('Çalışma, Claude planından ya da API hesabından harcar. Yalnızca güvendiğin bir projede başlat.')] }, { yes: T('Evet, çalışsınlar'), done }));
+    const yes = await this.asking(done => maker.notice({ title: T('{0} ajanları çalışsın mı?', project.name), text: [fresh.length > 1 ? T('Ajanlar bu klasörlerde çalışır:') : T('Ajanlar bu klasörde çalışır:')], code: fresh.join('\n'), more: [people.some(r => this.modes.of(r) === 'auto') ? T('Otomatik modda olanlar sıradan işleri sormadan yapar. Claude\'un durdurduğu adımlar için sana gelirler.') : T('Komut çalıştırmadan ya da dosya değiştirmeden önce sana sorarlar. Claude Code ayarlarında önceden izin verdiklerini sormazlar.'), ...(files.length ? [T('Projede şu ayarlar var ve Claude Code bunları da kullanır: {0}. İçlerinde kendiliğinden çalışan komutlar (hook) olabilir.', files.join(', '))] : []), T('Çalışma, Claude planından ya da API hesabından harcar. Yalnızca güvendiğin bir projede başlat.')] }, { yes: T('Evet, çalışsınlar'), done }));
     if (yes) { for (const f of fresh) this.trust(project, f); this.sure() } return yes;
   }
   /** The coordinator gives work to somebody who never worked in this folder. Nothing starts there before your yes. */
@@ -86,12 +88,12 @@ export class Link {
 
   // ---------- messages go out, one at a time for each agent ----------
   /** from: 'boss' or 'manager'. */
-  say(record, text, from = 'boss', title = text) { const a = record.agent ??= {}; if (title && !a.kept) a.title = short(title.replace(/\s+/g, ' ').trim(), 70); (a.inbox ??= []).push({ text, from }); this.next(record); this.team.save() }
+  say(record, text, from = 'boss', title = text) { const a = record.agent ??= {}; if (title && !a.kept) a.title = short(title.replace(/\s+/g, ' ').trim(), 70); (a.inbox ??= []).push({ text, from }); if (a.blocked && from === 'boss') this.leave(record); this.next(record); this.team.save() }
   next(record) {
-    const a = record.agent; if (!a || a.now || !a.inbox?.length || this.crew.slaps.resting(record)) return; /* a break after a slap: the message waits */ if (this.real && record.role !== 'chief' && !this.trusts(this.projectOf(record), this.folderOf(record))) return this.askFolder(record); a.now = a.inbox.shift(); if (record.role === 'chief' && !a.kept) Object.assign(a.now, { heard: null, notes: '' }, this.reports.notes()); a.gave = false; this.sent++; const project = this.projectOf(record), about = this.about(record), fresh = !!a.about && a.about !== about; a.about = about; this.send(record, { fresh }); this.mark(record);
+    const a = record.agent; if (!a || a.now || a.blocked || !a.inbox?.length || this.crew.slaps.resting(record)) return; /* a break after a slap: the message waits */ if (this.real && record.role !== 'chief' && !this.trusts(this.projectOf(record), this.folderOf(record))) return this.askFolder(record); a.now = a.inbox.shift(); if (record.role === 'chief' && !a.kept) Object.assign(a.now, { heard: null, notes: '' }, this.reports.notes()); a.gave = !!a.now.gave; this.sent++; const project = this.projectOf(record), about = this.about(record), fresh = !!a.about && a.about !== about; a.about = about; this.send(record, { fresh }); this.mark(record);
   }
   send(record, more) {
-    const a = record.agent, project = this.projectOf(record); this.game.tell({ type: 'agent', act: 'say', id: record.id, folder: a.folder ?? project?.path ?? '', text: a.now.text + (a.now.notes ?? ''), about: a.about, ...more, name: a.kept ? '' : `${record.answers.name} · ${a.title ?? project?.name ?? 'AgentResidence'}`, session: a.session ?? '', boards: this.boards(record), model: this.game.ask.get('model') ?? '', ...(record.role === 'manager' && { team: this.team.workersOf(project).map(w => this.team.called(w)) }) });
+    const a = record.agent, project = this.projectOf(record); a.now.mode = a.now.ask ? 'manual' : this.modes.of(record); a.mode = null; this.game.tell({ type: 'agent', act: 'say', id: record.id, folder: a.folder ?? project?.path ?? '', text: a.now.text + (a.now.notes ?? ''), about: a.about, ...more, name: a.kept ? '' : `${record.answers.name} · ${a.title ?? project?.name ?? 'AgentResidence'}`, session: a.session ?? '', mode: a.now.mode, boards: this.boards(record), model: this.game.ask.get('model') ?? '', ...(record.role === 'manager' && { team: this.team.workersOf(project).map(w => this.team.called(w)) }) });
   }
   /** The boards that this person may change, after your yes. */
   boards(record) { return record.role === 'chief' ? [T('Rezidans'), ...this.team.projects.map(p => p.name)] : record.role === 'manager' ? [this.projectOf(record).name] : [] }
@@ -104,7 +106,7 @@ export class Link {
     this.say(record, record.role === 'chief' ? `Give the Boss a short summary of all projects. This is what the office knows:\n${this.team.projects.map(state).join('\n')}` : 'Give the Boss a short summary: what is done, what is open, what comes next. Do not start new work.', 'boss', record.agent?.title ?? T('Özet'));
   }
   /** The Patron stops an agent. The talk stays, so the agent can go on another day. */
-  stop(record) { const a = record.agent; if (!a) return; const now = a.now ?? (this.unsure.has(record) ? a.inbox?.find(m => m.from === 'manager') : null); a.inbox = []; a.tasks = []; a.now = null; this.clear(record); this.game.tell({ type: 'agent', act: 'stop', id: record.id }); this.mark(record); if (now?.from === 'manager') this.report(record, 'The Boss stopped this task. It is not finished.') }
+  stop(record) { const a = record.agent; if (!a) return; const now = a.now ?? a.blocked?.now ?? (this.unsure.has(record) ? a.inbox?.find(m => m.from === 'manager') : null); a.inbox = []; a.tasks = []; a.now = null; delete a.blocked; this.clear(record); this.game.tell({ type: 'agent', act: 'stop', id: record.id }); this.mark(record); if (now?.from === 'manager') this.report(record, 'The Boss stopped this task. It is not finished.') }
   forget(record) { this.reports.forget(record); this.stop(record); record.agent = null; this.watch() }
   clear(record) { const p = this.person(record), wait = this.unsure.get(record); this.unsure.delete(record); if (p && wait) this.crew.staff.withdraw(p, wait); for (const [id, q] of this.asked) if (q.record === record) { this.asked.delete(id); if (p) this.crew.staff.withdraw(p, q.news) } }
 
@@ -114,8 +116,9 @@ export class Link {
     if (e.ask) return this.request(record, e.ask); if (e.gone) { const q = this.asked.get(e.gone), p = this.person(record); this.asked.delete(e.gone); if (q && p) this.crew.staff.withdraw(p, q.news); return }
     if (e.task) return this.give(record, e.task); if (e.rules) return this.crew.changeRules(this.boardOf(record, e.rules.board), e.rules); if (e.failed) return this.failed(record, e.failed); if (e.outside) return this.outside(record, e.outside); if (e.spent >= 0) { a.counted = { session: a.session, usd: e.spent }; return } if (e.held) return this.held(record); if (e.open) return this.elsewhere(record, e.open); const m = e.line; if (!m) return;
     if (m.type === 'system' && m.subtype === 'init' && m.session_id && a.session !== m.session_id) { a.session = m.session_id; this.team.save(); this.watch() }
+    if (m.type === 'system' && m.permissionMode) this.modes.heard(record, m.permissionMode, m.subtype === 'init');
     if (m.type === 'assistant') for (const c of m.message?.content ?? []) { if (c.type === 'text' && c.text.trim()) { this.text = c.text; this.page(record, { name: T('Konuşma'), lines: [...(this.pageOf(record, T('Konuşma'))?.lines ?? []), ...wrap(honest(c.text)).map(t => [' ', t]), [' ', '']].slice(-400) }) } if (c.type === 'tool_use') this.tools.set(c.id, { tool: c.name, input: c.input ?? {} }) }
-    if (m.type === 'user' && Array.isArray(m.message?.content)) for (const c of m.message.content) if (c.type === 'tool_result') this.worked(record, c);
+    if (m.type === 'user' && Array.isArray(m.message?.content)) for (const c of m.message.content) if (c.type === 'tool_result') { if (c.is_error || /auto mode/i.test(JSON.stringify(c.content ?? ''))) this.why.set(c.tool_use_id, wordsOf(c)); this.worked(record, c) }
     if (m.type === 'rate_limit_event') { this.costs.limits(m.rate_limit_info); this.crew.showCosts() } if (m.type === 'result') { this.costs.add(record, m); this.finished(record, m); this.team.save(); this.crew.showCosts() }
   }
   /** The talk is open and busy in Claude. The message waits, so two programs never write to one talk. */
@@ -129,9 +132,30 @@ export class Link {
     this.asked.set(id, { record, news }); const p = this.person(record); if (p) this.crew.staff.send(p, news);
   }
   finished(record, m) {
-    const a = record.agent, { now } = a, text = String(m.result || (m.is_error ? m.errors?.join('\n') || m.subtype : '')).trim(); if (!now) return; if (m.is_error) return this.failed(record, text || 'error'); a.now = null; a.last = text; this.reports.heard(now.heard); this.mark(record);
-    if (now.from === 'manager') this.report(record, text); else if (a.gave || now.from === 'team') this.settle(record); else this.news(record, text); this.next(record); if (a.tasks?.length) this.settle(record);
+    const a = record.agent, { now } = a, text = String(m.result || (m.is_error ? m.errors?.join('\n') || m.subtype : '')).trim(); if (!now) return; const calls = this.refused(m); if (m.is_error && !(m.subtype === 'success' && calls.length)) return this.failed(record, text || 'error'); a.now = null; a.last = text; this.reports.heard(now.heard); this.mark(record);
+    if (now.mode === 'auto' && calls.length) { a.blocked = { calls, text, now, gave: a.gave }; return this.stuck(record) } this.ended(record, now, text, a.gave);
   }
+  /** Where the result of a turn goes. */
+  ended(record, now, text, gave) { const a = record.agent; if (now.from === 'manager') this.report(record, text); else if (gave || now.from === 'team') this.settle(record); else this.news(record, text); this.next(record); if (a.tasks?.length) this.settle(record) }
+
+  // ---------- automatic mode blocked something ----------
+  /** The steps of this turn that Claude Code refused by itself. What you refused is in the same list, so we know which ones you saw. */
+  refused(m) {
+    const seen = new Set(), calls = []; for (const d of m.permission_denials ?? []) { const key = d.tool_name + JSON.stringify(d.tool_input), why = this.why.get(d.tool_use_id) ?? ''; if (!this.put.has(d.tool_use_id) && !seen.has(key)) { seen.add(key); calls.push({ tool: d.tool_name, input: d.tool_input ?? {}, why: /Reason: (.+?)(?:\. |\.?$)/s.exec(why)?.[1] ?? short(why, 300) }) } this.put.delete(d.tool_use_id); this.why.delete(d.tool_use_id) } return calls;
+  }
+  /** The agent runs to you with every step that was blocked. Nothing of it was done. The result waits until you decide. */
+  stuck(record) {
+    const id = `stuck ${record.id}`, { blocked } = record.agent, again = note => { this.asked.delete(id); if (record.agent?.blocked === blocked) this.again(record, note) }, code = blocked.calls.map((c, i) => [...(blocked.calls.length > 1 ? [`${i + 1}.`] : []), this.shown(record, c.tool, c.input), ...(FILES.includes(c.tool) ? diffOf(c.tool, c.input).map(([s, t]) => honest(`${s} ${t}`)) : []), ...(c.why ? ['', `${T('Claude\'un nedeni')}: ${honest(c.why)}`] : [])].join('\n')).join('\n\n');
+    const news = { urgent: true, text: T(blocked.calls.length > 1 ? 'Patron, otomatik mod bu adımları durdurdu. Yapılmadılar, karar senin.' : 'Patron, otomatik mod bu adımı durdurdu. Yapılmadı, karar senin.'), code, note: true, choices: [{ label: T('Bana sorarak yap'), kind: 'yes', then: () => again() }, { label: T('Yapma'), kind: 'no', then: note => again(note ?? '') }] };
+    this.asked.set(id, { record, news }); const p = this.person(record); if (p) this.crew.staff.send(p, news);
+  }
+  /** No note: the agent tries the steps again, and Claude Code asks you for each one. With a note: the answer is no. */
+  again(record, no) {
+    const a = record.agent, { calls, text, now, gave } = a.blocked, list = calls.map(c => `- ${c.tool}: ${JSON.stringify(c.input)}`).join('\n'); delete a.blocked; if (no === '') { this.team.save(); return this.ended(record, now, text, gave) }
+    a.inbox = [no === undefined ? { ask: true, gave, from: now.from, text: `Automatic mode blocked these steps:\n${list}\n\nIt is off for this turn. If you still need the steps, start them again exactly like this now: the Boss sees each one and says yes or no. Then finish the work.` } : { gave, from: now.from, text: `The Boss says no to the steps that automatic mode blocked, and tells you: ${no}` }, ...(a.inbox ?? [])]; this.next(record); this.team.save();
+  }
+  /** You wrote to the agent yourself, so the question about the blocked steps is over. */
+  leave(record) { const a = record.agent, { now, text } = a.blocked, id = `stuck ${record.id}`, q = this.asked.get(id), p = this.person(record); delete a.blocked; this.asked.delete(id); if (q && p) this.crew.staff.withdraw(p, q.news); if (now.from === 'manager') this.report(record, text) }
   /** The head coordinator answers you directly. The news of everybody else goes up through the head coordinator. */
   news(record, text) { if (text && record.role !== 'chief') return this.reports.add(record, text); const p = this.person(record); if (p && text) this.crew.staff.send(p, { text: honest(text), choices: [{ label: T('Eline sağlık'), kind: 'yes' }, { label: T('Cevap yaz'), kind: 'plain', then: () => this.crew.openTalk(record) }] }) }
 
@@ -151,11 +175,16 @@ export class Link {
   }
 
   // ---------- permission and questions ----------
-  request(record, { request, tool, input = {} }) {
+  /** Everything that a step wants to do, in words. A change in a file has its lines extra. */
+  shown(record, tool, input) {
+    const folder = record.agent?.folder ?? this.projectOf(record)?.path, shell = tool === 'Bash' || tool === 'PowerShell', file = FILES.includes(tool), rest = Object.fromEntries(Object.entries(input).filter(([k]) => !(shell && ['command', 'description'].includes(k)) && !(file && ['file_path', 'content', 'old_string', 'new_string', 'edits', 'replace_all'].includes(k))));
+    return [shell ? input.command : file ? `${input.file_path}${input.replace_all ? '  ' + T('(dosyadaki hepsi)') : ''}` : tool, ...(shell && folder ? ['', `${T('Klasör')}: ${folder}`] : []), ...(shell && input.description ? [`${T('Ajanın açıklaması')}: ${input.description}`] : []), ...(Object.keys(rest).length ? ['', JSON.stringify(rest, null, 2)] : [])].map(honest).join('\n');
+  }
+  request(record, { request, tool, input = {}, use }) {
+    if (use) this.put.add(use);
     const p = this.person(record), answer = more => { this.asked.delete(request); this.game.tell({ type: 'agent', act: 'answer', id: record.id, request, ...more }) }; if (tool === 'AskUserQuestion' && Array.isArray(input.questions)) { const news = { urgent: true, text: T('Patron, sana bir sorum var.'), questions: input.questions, choices: [{ label: T('Cevabı gönder'), kind: 'yes', then: answers => answer({ yes: true, answers }) }, { label: T('Cevap verme'), kind: 'no', then: () => answer({ yes: false, note: 'The Boss does not want to answer. Decide yourself, or stop.' }) }] }; this.asked.set(request, { record, news }); if (p) this.crew.staff.send(p, news); return }
     if (tool === 'mcp__residence__change_rules') { const now = this.crew.rulesOf(this.boardOf(record, input.board)), news = { urgent: true, text: T('Patron, {0} tahtasındaki kuralları böyle değiştireyim mi?', String(input.board ?? '')), code: T('Kurallar'), lines: changes(now.map(t => T(t)).join('\n'), this.crew.changed(now, input).map(t => T(t)).join('\n')).map(([s, t]) => [s, honest(t)]), note: true, choices: [{ label: T('Evet, değiştir'), kind: 'yes', then: () => answer({ yes: true }) }, { label: T('Hayır'), kind: 'no', then: note => answer({ yes: false, note }) }] }; this.asked.set(request, { record, news }); if (p) this.crew.staff.send(p, news); return }
-    const folder = record.agent?.folder ?? this.projectOf(record)?.path, shell = tool === 'Bash' || tool === 'PowerShell', file = tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit', rest = Object.fromEntries(Object.entries(input).filter(([k]) => !(shell && ['command', 'description'].includes(k)) && !(file && ['file_path', 'content', 'old_string', 'new_string', 'edits', 'replace_all'].includes(k))));
-    const code = [shell ? input.command : file ? `${input.file_path}${input.replace_all ? '  ' + T('(dosyadaki hepsi)') : ''}` : tool, ...(shell && folder ? ['', `${T('Klasör')}: ${folder}`] : []), ...(shell && input.description ? [`${T('Ajanın açıklaması')}: ${input.description}`] : []), ...(Object.keys(rest).length ? ['', JSON.stringify(rest, null, 2)] : [])].map(honest).join('\n');
+    const shell = tool === 'Bash' || tool === 'PowerShell', file = FILES.includes(tool), code = this.shown(record, tool, input);
     const news = { urgent: true, text: shell ? T('Patron, bu komutu çalıştırmak istiyorum. İzin verir misin?') : tool === 'Write' ? T('Patron, bu dosyayı yazmak istiyorum. İzin verir misin?') : file ? T('Patron, bu dosyayı değiştirmek istiyorum. İzin verir misin?') : T('Patron, bunun için iznin gerekiyor.'), code, lines: file ? diffOf(tool, input).map(([s, t]) => [s, honest(t)]) : null, note: true, choices: [{ label: T('İzin ver'), kind: 'yes', then: () => answer({ yes: true }) }, { label: T('İzin verme'), kind: 'no', then: note => answer({ yes: false, note }) }] };
     this.asked.set(request, { record, news }); if (p) this.crew.staff.send(p, news);
   }
@@ -176,13 +205,13 @@ export class Link {
 
   // ---------- trouble, and the next day ----------
   failed(record, why) {
-    const a = record.agent, { now } = a; if (!now) return; a.now = null; this.clear(record); this.mark(record); if (/No conversation found|session.*not found/i.test(why)) a.session = null;
-    const text = why === 'missing' ? T('Claude Code bulunamadı.') : why === 'folder' ? T('Projenin klasörünü bulamadım.') : T('İşim yarım kaldı: {0}', honest(short(why, 400))); if (why === 'missing') this.signedIn = false; if (record.role !== 'chief') return this.reports.add(record, text, { ...now, held: false });
+    const a = record.agent, { now } = a; if (!now) return; if (now.mode === 'auto' && /permission-mode/i.test(why)) { this.modes.missing(record); return this.send(record, {}) } a.now = null; this.clear(record); this.mark(record); if (/No conversation found|session.*not found/i.test(why)) a.session = null;
+    const text = why === 'missing' ? T('Claude Code bulunamadı.') : why === 'folder' ? T('Projenin klasörünü bulamadım.') : why === 'mode' ? T('Otomatik modu kapatamadım, o yüzden işi durdurdum. İşim yarım kaldı.') : T('İşim yarım kaldı: {0}', honest(short(why, 400))); if (why === 'missing') this.signedIn = false; if (record.role !== 'chief') return this.reports.add(record, text, { ...now, held: false });
     const p = this.person(record); if (p) this.crew.staff.send(p, { text, choices: [{ label: T('Yeniden dene'), kind: 'yes', then: () => { a.inbox = [now, ...(a.inbox ?? [])]; this.next(record) } }, { label: T('Bırak'), kind: 'plain', then: () => this.next(record) }] });
   }
   /** The game was closed while somebody worked. Nobody goes on without your word. */
   morning() {
-    this.watch(); for (const record of this.team.people) { const a = record.agent; if (!record.active || !a) continue; a.outside = false; a.now ??= a.inbox?.shift() ?? null; if (!a.now) continue; const { now } = a; a.now = null; const p = this.person(record); this.mark(record);
+    this.watch(); for (const record of this.team.people) { const a = record.agent; if (!record.active || !a) continue; a.outside = false; if (a.blocked) this.stuck(record); a.now ??= a.inbox?.shift() ?? null; if (!a.now) continue; const { now } = a; a.now = null; const p = this.person(record); this.mark(record);
       if (p) this.crew.staff.send(p, { text: T('Oyun kapanınca işim yarım kaldı: {0} Devam edeyim mi?', honest(short(now.text, 220))), choices: [{ label: T('Devam et'), kind: 'yes', then: async () => { if (!await this.ready(this.projectOf(record), [record])) return; a.inbox = [{ ...now, held: false, text: a.session ? `The app was closed while you worked. Look at what is done already, then finish this:\n\n${now.text}` : now.text }, ...(a.inbox ?? [])]; this.next(record) } }, { label: T('Bırak'), kind: 'plain', then: () => { if (now.from === 'manager') this.report(record, 'The app was closed, and the Boss does not want this task any more.') } }] }) }
   }
 }
