@@ -23,7 +23,7 @@ export class WorkScreen {
   }
   /** You chose a file: the whole file is shown, and the screen stays on it until you leave. */
   open(i) { if (!this.pages[i]) return; this.at = i; this.chosen = true; this.top = null; this.shown = this.pages[i].lines?.length ?? 0; this.draw() }
-  leave() { this.chosen = false; this.top = null; this.since = 0; this.draw() }
+  leave() { if (!this.pen) return; this.chosen = false; this.top = null; this.since = 0; this.draw() }
   /** Which tab is at this place? u, v: 0 to 1 from the lower left corner. */
   tabAt(u, v) { const x = u * W, y = (1 - v) * H; return y > 62 ? -1 : this.tabs.findIndex(t => x >= t.x && x < t.x + t.w) }
   get long() { return (this.pages[this.at]?.lines?.length ?? 0) > ROWS }
@@ -49,7 +49,7 @@ export class WorkScreen {
         if (i === this.shown - 1 && this.shown < page.lines.length) { p.fillStyle = '#ffcb6b'; p.fillRect(at + 3, y - 14, 3, 28) }
       }
     }
-    const add = page?.lines?.slice(0, this.shown).filter(l => l[0] === '+').length ?? 0, less = page?.lines?.slice(0, this.shown).filter(l => l[0] === '-').length ?? 0; p.fillStyle = '#e4683c'; p.fillRect(0, H - 40, W, 40); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText(page?.lines ? `+${add}  −${less}` : page?.picture ? T('Ekran görüntüsü') : '', 26, H - 19); this.map.needsUpdate = true;
+    const add = page?.lines?.slice(0, this.shown).filter(l => l[0] === '+').length ?? 0, less = page?.lines?.slice(0, this.shown).filter(l => l[0] === '-').length ?? 0; p.fillStyle = '#e4683c'; p.fillRect(0, H - 40, W, 40); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText(page?.lines ? `+${add}  −${less}` : page?.picture ? page.note ?? T('Ekran görüntüsü') : '', 26, H - 19); this.map.needsUpdate = true;
   }
 }
 

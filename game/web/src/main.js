@@ -8,6 +8,7 @@ import { Team } from './team.js';
 import { Crew, STUDIO } from './crew.js';
 import { You } from './you.js';
 import { Mirror } from './mirror.js';
+import { Gadgets } from './gadgets.js';
 import { lang, speak, T } from './words.js';
 
 const ask = new URLSearchParams(location.search), host = window.chrome?.webview, wait = ms => new Promise(r => setTimeout(r, ms));
@@ -30,7 +31,7 @@ const materials = await makeMaterials(); lap('textures'); const city = buildCity
 const files = { async read(name) { for (const from of ['./assets/light/', './data/light/']) { const r = await fetch(from + name).catch(() => null); if (r?.ok) return r } return null }, async keep(name, bytes) { send(ask.has('bake') ? 'file' : 'light', name, bytes) } };
 const light = new Light(renderer, city, materials, files, note), floor = new Residence(scene, materials, light, note);
 /** Questions to the program: the list of projects, or a folder that you choose. */
-let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.agent) return game.crew.link.hear(m.agent, m.event); if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title, more) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth, ...more }) });
+let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.web) return game.gadgets.hear(m.web, m); if (m?.agent) return game.crew.link.hear(m.agent, m.event); if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title, more) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth, ...more }) });
 const game = { question, host, tell, note, testing, ask, state, scene, camera, renderer, canvas, materials, light, floor, team, lap }; window.residence = game;
 
 // ---------- where the camera is ----------
@@ -53,7 +54,7 @@ game.setTime = name => { state.time = name; game.relight(); mark() };
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
 const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
-const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
+const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
 
 // ---------- how many pictures in a second ----------
 const rateBox = document.getElementById('rate'), meter = { since: 0, n: 0, slow: 0, last: 0 };
@@ -63,17 +64,17 @@ if (ask.has('unlimited')) { rateBox.hidden = false; document.querySelector('[dat
 let last = 0, turn = 0;
 function draw() { const above = state.view === 'above'; camera.updateMatrixWorld(); if (floor.boss.world.visible && !above) mirror.draw(renderer, scene, camera, on => { if (!you.person) return; you.person.group.visible = on; const old = floor.boss.chair.visible; if (on) { game.chairWas = old; floor.boss.chair.visible = true } else floor.boss.chair.visible = game.chairWas }); picture.draw() }
 function frame(ms) {
-  if (!document.hasFocus() && !testing && ms / 1000 - last < 1 / 31) return; // half asleep while you use another program
+  if ((!document.hasFocus() || gadgets.open) && !testing && ms / 1000 - last < 1 / 31) return; // half asleep while you use another program
   const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - last)); last = t; const ease = 1 - Math.exp(-dt * 3.2), { view } = state;
   now.eye.lerp(goal.eye, ease); now.at.lerp(goal.at, ease); if (Math.abs(camera.fov - goal.fov) > .01) { camera.fov += (goal.fov - camera.fov) * ease; camera.updateProjectionMatrix() }
   you.findScreen(); if (you.zoom) you.lookClose(dt); else if (you.walking) { you.step(dt); camera.position.copy(you.eye); camera.rotation.set(you.pitch, you.turn, 0, 'YXZ') } else { camera.position.copy(now.eye); if (view === 'desk' && !ask.has('shot')) { camera.position.x += Math.sin(t * .5) * .008; camera.position.y += Math.sin(t * .9) * .004 } camera.up.set(0, 1, 0); camera.lookAt(now.at) }
-  camera.updateMatrixWorld(); floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump);
+  camera.updateMatrixWorld(); floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump); gadgets.update(dt);
   const works = floor.rooms.filter(r => r.seen).flatMap(r => Object.values(r.works)); for (const w of works) w.debt = (w.debt ?? 0) + dt; const w = works[turn++ % (works.length || 1)]; if (w) { w.tick(Math.min(2, w.debt)); w.debt = 0 } // one screen for each frame
-  if (mirror.on) you.showBody(dt, floor.boss); if (!game.dry) draw(); else mirror.on = floor.boss.seen && mirror.seen(camera); count(ms);
+  if (mirror.on) you.showBody(dt, floor.boss); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = floor.boss.seen && mirror.seen(camera); count(ms);
 }
 Object.assign(game, { frame, draw, viewOf, resize });
 const mark = () => { for (const b of document.querySelectorAll('[data-do]')) { const [what, value] = b.dataset.do.split(':'); if (what in state) b.setAttribute('aria-pressed', state[what] === value) } };
-for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp() })[what](value) };
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => gadgets.use(v) })[what](value) };
 game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
 if (repaint) { for (const { name, canvas } of painted) send('file', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: .9 })).arrayBuffer())); await wait(1500); tell({ type: 'end', ok: true }) }
 // Nobody chose a level yet: time a few frames, and take a lighter level if this card would not reach 300 in a second.

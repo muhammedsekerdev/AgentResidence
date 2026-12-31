@@ -1,5 +1,6 @@
 // Every person is a real agent: one Claude Code session. This file decides who hears what. The program (Agents.cs)
 // starts `claude` and passes the messages. Nothing starts before the Patron writes something and says yes to the project.
+import { Costs } from './costs.js';
 import { lang, languages, T } from './words.js';
 
 const short = (t, n = 90) => t.length > n ? t.slice(0, n - 1) + '…' : t, nameOf = path => String(path).split(/[\\/]/).pop();
@@ -18,6 +19,7 @@ const wrap = (text, n = 100) => String(text).split('\n').flatMap(line => { const
 export class Link {
   constructor(crew) { this.crew = crew; this.game = crew.game; this.tools = new Map(); this.asked = new Map(); this.pictures = 0; this.signedIn = false; this.sent = 0 }
   get team() { return this.game.team }
+  get costs() { return this.money ??= new Costs(this.team) }
   /** In the test pictures nobody is real. */
   get real() { const { host, team, testing, ask } = this.game; return !!host && (team.real && !testing || ask.has('agents')) }
   record(id) { return this.team.people.find(p => p.id === id) }
@@ -73,7 +75,7 @@ export class Link {
     if (m.type === 'system' && m.subtype === 'init' && m.session_id && a.session !== m.session_id) { a.session = m.session_id; this.team.save() }
     if (m.type === 'assistant') for (const c of m.message?.content ?? []) { if (c.type === 'text' && c.text.trim()) { this.text = c.text; this.page(record, { name: T('Konuşma'), lines: [...(this.pageOf(record, T('Konuşma'))?.lines ?? []), ...wrap(honest(c.text)).map(t => [' ', t]), [' ', '']].slice(-400) }) } if (c.type === 'tool_use') this.tools.set(c.id, { tool: c.name, input: c.input ?? {} }) }
     if (m.type === 'user' && Array.isArray(m.message?.content)) for (const c of m.message.content) if (c.type === 'tool_result') this.worked(record, c);
-    if (m.type === 'result') this.finished(record, m);
+    if (m.type === 'rate_limit_event') { this.costs.limits(m.rate_limit_info); this.crew.showCosts() } if (m.type === 'result') { this.costs.add(record, m); this.finished(record, m); this.team.save(); this.crew.showCosts() }
   }
   finished(record, m) {
     const a = record.agent, { now } = a, text = String(m.result || (m.is_error ? m.errors?.join('\n') || m.subtype : '')).trim(); if (!now) return; if (m.is_error) return this.failed(record, text || 'error'); a.now = null; a.last = text; this.mark(record);

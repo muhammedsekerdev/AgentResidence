@@ -21,7 +21,8 @@ export class Crew {
   get team() { return this.game.team }
 
   // ---------- cards and speech ----------
-  card(p, news) {
+  card(p, news) { this.showCard(p, news); this.game.gadgets?.visitor(p); this.game.gadgets?.refresh() }
+  showCard(p, news) {
     const box = $('card'); box.replaceChildren(); box.hidden = !p; if (!p) return; const add = (tag, text, parent = box, more = {}) => { const e = Object.assign(document.createElement(tag), more); if (text) e.textContent = text; parent.append(e); return e }; add('b', `${p.name} · ${T(p.job)}`); add('p', news.text);
     // everything that a request wants to do is here, nothing is cut. A long one says how long it is
     if (news.code || news.lines) { const pre = add('pre', news.code); for (const [sign, text] of news.lines ?? []) add('span', `${sign} ${text}`, pre, { className: sign === '+' ? 'new' : sign === '-' ? 'old' : '' }); const n = (news.code ?? '').split('\n').length + (news.lines?.length ?? 0); if (n > 14) add('small', T('{0} satır, tekerlekle kaydır', n)) }
@@ -47,13 +48,14 @@ export class Crew {
   /** A person starts to work. With `walk` they go to the desk from the place where they were drawn. */
   hire(record, person, walk) {
     const room = this.roomOf(record), desk = this.deskOf(record); if (!room) return person?.dispose(); person ??= makePerson(lookOf(record.answers)); const { name, job } = record.answers, from = person.group.position.clone(); this.staff.add(person, { name, job, seat: room.seats[desk], busy: !this.link.real || this.link.busy(record) }); person.record = record; if (!person.group.parent) this.game.scene.add(person.group);
-    const work = room.works[desk], project = this.team.projects.find(p => p.id === record.project); if (work && !work.pages.length && !this.link.real) work.show(samplesFor(project?.kind, desk, this.team)); else if (record.role === 'chief') this.overview(); if (walk) { person.group.position.copy(from); person.turn = person.group.rotation.y; person.pose = 'stand'; this.staff.goToDesk(person) } this.lightUp(person, 9); if (this.link.real) this.link.arrive(record); return person;
+    const work = room.works[desk], project = this.team.projects.find(p => p.id === record.project); if (work && !work.pages.length && !this.link.real) work.show(samplesFor(project?.kind, desk, this.team)); else if (record.role === 'chief') this.overview(); if (walk) { person.group.position.copy(from); person.turn = person.group.rotation.y; person.pose = 'stand'; this.staff.goToDesk(person) } this.lightUp(person, 9); if (this.link.real) this.link.arrive(record); this.game.gadgets?.refresh(); return person;
   }
+  showCosts() { const { link, game } = this, work = game.floor.boss?.works.costs; if (!work) return; const { chosen } = work; work.show([{ note: '', name: T('Harcama'), picture: link.costs.picture(r => link.busy(r)) }]); work.chosen = chosen }
   /** The screen of the head coordinator: who works now. */
-  overview() { const { link, team, game } = this; if (!link.real) return; const work = game.floor.boss?.works.chief; if (!work) return; const { chosen } = work; work.show([{ name: T('projeler'), picture: overview(team, q => { const n = [team.managerOf(q), ...team.workersOf(q)].filter(r => link.busy(r)).length; return { on: n > 0, text: n ? T('{0} kişi çalışıyor', n) : T('Boşta') } }) }]); work.chosen = chosen }
+  overview() { const { link, team, game } = this; this.showCosts(); game.gadgets?.refresh(); if (!link.real) return; const work = game.floor.boss?.works.chief; if (!work) return; const { chosen } = work; work.show([{ note: '', name: T('projeler'), picture: overview(team, q => { const n = [team.managerOf(q), ...team.workersOf(q)].filter(r => link.busy(r)).length; return { on: n > 0, text: n ? T('{0} kişi çalışıyor', n) : T('Boşta') } }) }]); work.chosen = chosen }
   lightUp(p, dt) { const { x, z } = p.group.position; this.game.light.person(p, this.game.floor.at(x, z), dt) }
   drop(person) { if (person) { this.staff.remove(person); person.dispose() } }
-  hireAll() { for (const b of document.querySelectorAll('[data-do^=news]')) b.parentElement.hidden = this.link.real; for (const r of this.team.people) if (r.active && r.role !== 'patron' && r.answers && !this.personOf(r)) this.hire(r); this.game.you.dress(this.team.patron?.answers) }
+  hireAll() { for (const b of document.querySelectorAll('[data-do^=news]')) b.parentElement.hidden = this.link.real; for (const r of this.team.people) if (r.active && r.role !== 'patron' && r.answers && !this.personOf(r)) this.hire(r); this.game.you.dress(this.team.patron?.answers); this.showCosts() }
 
   // ---------- the break room: a new person gets ready behind the door, then comes out ----------
   getReady(record) { if (!this.line.includes(record) && this.out?.record !== record) this.line.push(record) }

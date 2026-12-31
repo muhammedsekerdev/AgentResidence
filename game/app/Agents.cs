@@ -151,7 +151,7 @@ sealed class Agents : IDisposable
                 w.Last = DateTime.UtcNow;
                 var kind = (string?)message["type"];
                 if (kind == "result") w.Turns = Math.Max(0, w.Turns - 1);
-                if (kind is "system" or "assistant" or "user" or "result") Post(w.Id, new { line = message });
+                if (kind is "system" or "assistant" or "user" or "result" or "rate_limit_event") Post(w.Id, new { line = message });
                 if (!w.Busy && waiting.Count > 0) Close(w); // somebody waits for this place
             }
         }
