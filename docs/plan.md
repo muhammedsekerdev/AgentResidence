@@ -1,31 +1,57 @@
 # Plan
 
-Status: a proposal. It is not decided yet.
+## Decided
 
-## Technology
+- C# + WebView2 + Three.js. One `.exe`, free and open source.
+- You walk around in first person. Each project has its own office room, and all rooms are in one residence.
+- Speed is more important than effects. The target is a GTX 1050 Ti with 300 frames a second. See [speed.md](speed.md).
+- The look is anime people in an office that feels real.
+- Sessions that were opened outside the app are only shown, as "working outside". Hooks are a separate question for later.
+- The manager talks with ready sentences. A model runs only when you write, or when you press "Özet ver" (give a summary).
+- The app never says yes to a permission request. It shows all details and you decide.
+
+## Now: one sample office
+
+One project office and the room of the Patron, with two people. We build other rooms only after this one is approved.
+
+- Good news walks to you. A permission request runs to you.
+- The board in the office shows the rules of that project. The text is only a sample now.
+- Rules for one person are sticky notes at that person's desk, one note for each rule.
+
+## First version
+
+1. **Projects.** Choose projects. Each one becomes an office.
+2. **A new office.** The app asks a few questions about the project and builds a room for its topic. While it is built, you wait in the manager's room and the door stays closed. The light of the room is calculated in this time.
+3. **Waiting is not boring.** You see the work through the window and there is a small game on the desk. Now and then the tea lady comes and asks if you want tea.
+4. **People.** One manager and up to four workers in an office. "Automatic" gives everybody a look, or you choose hair and clothes.
+5. **Work.** Call a worker and give a task. Permission requests and questions show all details.
+6. **Morning meeting, waiting line, room light.** The manager tells what happened. People who need you wait in a line. The light of a room shows its state.
+7. **Rules on the wall.** The lobby board shows your general rules (your own `CLAUDE.md`), the office board shows the rules of the project, and sticky notes show the rules for one agent.
+8. **Work on the computers.** Every agent has a big screen. While it writes code, the screen shows the lines it changes now. The sample shows made-up code. Screenshots and videos that an agent makes are shown on the screen of that agent, one after another. Go near and press "Yakınlaştır" (zoom): look at the picture with the mouse, or watch the video with sound.
+9. **Free time.** An agent without work goes to the lobby at random times, sits and drinks tea. After a longer time without work it goes to the terrace for tea and a cigarette. All tea is in thin Turkish tea glasses.
+10. **The slap.** A slap with a good animation. If the agent who slaps has no work, nobody can call it or give it new work for one minute. If it has work, the work goes on. Real work never stops because of the game.
+11. Close the app, open it the next day, go on.
+
+Later: a shelf for finished work, a "do not disturb" sign, a file in the hand of the person who asks, a knock on the door, a red light at the desk after an error, sounds, moving furniture, answers for sessions from other places, your own VRM character.
+
+## Why not Unity
 
 | | C# + WebView2 + Three.js | Godot 4 + C# | Unity |
 |---|---|---|---|
 | License | MIT for Three.js | MIT | Closed, free below 200,000 USD a year |
 | To download first | about 10 MB + 18 MB | 96 MB editor, 1.1 GB export files | Big editor and an account |
-| One `.exe` | Planned, not tested | Not confirmed for C# | No, it makes a folder with files |
+| One `.exe` | Yes, see [speed.md](speed.md) | Not confirmed for C# | No, it makes a folder with files |
 | Text, code, long requests | Best, it is HTML | Possible, more work | Possible, more work |
-| Game tools (animation, free walking) | We write them | Best | Best |
+| Walking and animation | We write them | Best | Best |
 | Talk to Claude Code | C#, tested | C#, the same code | Older .NET, not tested |
 
-Proposal: C# + WebView2 + Three.js. The Agent SDK is only for TypeScript and Python, but we do not need it: the connection test works in plain C#.
+We did not test Unity or Godot, so we have no speed numbers for them. The first scene here was slow because it calculated all light and shadows again and again. That would be slow in every engine.
 
-The look test needs 6.6 ms for one frame (1280x960, Intel UHD graphics, no library). The limit for 60 frames a second is 16.7 ms.
+If walking or animation becomes too hard here, Godot is the next choice. The code that talks to Claude Code stays the same. The rooms, the people and all windows with text must be made again.
 
-WebView2 is a part of Windows 11. It can be missing on some computers, so the app must check it.
+## Art
 
-## First version
-
-1. Choose projects. Each one becomes an office.
-2. One manager and up to four workers in an office. "Automatic" gives everybody a look, or you choose hair and clothes.
-3. See the residence from above: working, free, waiting.
-4. Sit at the desk. The manager tells the news. Call a worker and give a task.
-5. Permission requests and questions come to the desk with all details. You say yes or no.
-6. Close the app, open it the next day, go on.
-
-Later: free walking, sounds, moving furniture, answers for sessions from other places.
+- Everything in the sample is made by our own code. No model, picture or sound was downloaded.
+- We do not use VRoid parts: their terms need a separate license for apps where people combine parts into new characters.
+- If we need ready models later, we take only CC0 or clearly allowed ones, ask first, and write them in `CREDITS.md`.
+- All people are adults, wear office clothes, and do not look like a known character or a real person.
