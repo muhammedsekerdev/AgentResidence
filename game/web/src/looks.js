@@ -1,9 +1,10 @@
 // From answers to a drawing. The answers are kept, so the same person can be drawn again at any time.
+import { lang, T } from './words.js';
 export const choices = {
   gender: { kadin: 'Kadın', erkek: 'Erkek' },
   mood: { sakin: 'Sakin', neseli: 'Neşeli', ciddi: 'Ciddi', enerjik: 'Enerjik' },
   hair: { uzun: 'Uzun', perde: 'Perde kahküllü uzun', kut: 'Küt', topuz: 'Topuz', atkuyrugu: 'At kuyruğu', kisa: 'Kısa', kivircik: 'Kıvırcık', cokkisa: 'Çok kısa', kel: 'Kel', basortusu: 'Başörtüsü' },
-  hairColor: { siyah: ['Siyah', '#23222a'], koyu: ['Koyu kahve', '#38211c'], kahve: ['Kahverengi', '#5f3b28'], kumral: ['Kumral', '#8f6440'], kumralsari: ['Uçları açık kumral', '#6c5547', '#c4a27e'], sari: ['Sarı', '#d2a862'], kizil: ['Kızıl', '#9a4326'], kir: ['Kır', '#a3a19f'] },
+  hairColor: { siyah: ['Siyah', '#23222a'], koyu: ['Koyu kahve', '#38211c'], kahve: ['Kahverengi', '#5f3b28'], kumral: ['Kumral', '#8f6440'], kumralsari: ['Uçları açık kumral', '#67574f', '#c9ab8a'], sari: ['Sarı', '#d2a862'], kizil: ['Kızıl', '#9a4326'], kir: ['Kır', '#a3a19f'] },
   skin: { acik: ['Açık', '#fae0d0'], bugday: ['Buğday', '#f0caaa'], esmer: ['Esmer', '#d29f78'], koyu: ['Koyu', '#8e5e42'] },
   eyes: { kahve: ['Kahverengi', '#6e4128'], koyukahve: ['Koyu kahve', '#4b2e23'], ela: ['Ela', '#7b6a34'], yesil: ['Yeşil', '#3f7350'], mavi: ['Mavi', '#2d5f8a'], siyah: ['Siyah', '#33262a'] },
   outfit: { ceket: 'Ceket', kazak: 'Kazak', gomlek: 'Gömlek' },
@@ -26,19 +27,19 @@ export function complete(a = {}) {
 }
 /** What `makePerson` needs. */
 export function lookOf(answers) {
-  const a = complete(answers), man = a.gender === 'erkek', [, hair, tips] = choices.hairColor[a.hairColor], skin = choices.skin[a.skin][1], eye = choices.eyes[a.eyes][1], color = choices.color[a.color][1], [r, g, b] = rgb(skin), bmi = a.weight / (a.height / 100) ** 2, dark = a.color === 'siyah' || a.color === 'lacivert';
+  const a = complete(answers), man = a.gender === 'erkek', [, hair, tips] = choices.hairColor[a.hairColor], skin = choices.skin[a.skin][1], eye = choices.eyes[a.eyes][1], color = choices.color[a.color][1], [r, g, b] = rgb(skin), clear = a.fine ? to(skin, '#fff3ee', .5) : skin, bmi = a.weight / (a.height / 100) ** 2, dark = a.color === 'siyah' || a.color === 'lacivert';
   return {
-    man, seed: a.seed, size: a.height / (man ? 175 : 173), girth: Math.min(1.42, Math.max(.86, 1 + (bmi - 22) * .024)), mood: moods[a.mood], style: { uzun: 'long', perde: 'curtain', kut: 'bob', topuz: 'bun', atkuyrugu: 'tail', kisa: 'short', kivircik: 'curly', cokkisa: 'buzz', kel: 'bald', basortusu: 'scarf' }[a.hair], hair, tips, brow: mul(hair, tips ? .56 : a.hairColor === 'sari' || a.hairColor === 'kir' ? .7 : 1.05), lash: mul(hair, tips ? .3 : .55), fine: !!a.fine, face: faceOf(a.face),
-    skin, shade: `${r * .78 | 0},${g * .55 | 0},${b * .5 | 0}`, blush: `${Math.min(255, r * .97) | 0},${g * .63 | 0},${b * .62 | 0}`, lips: `${r * .83 | 0},${g * .44 | 0},${b * .47 | 0}`, eyes: [mul(eye, .4), eye, to(eye, '#ffffff', .42)], beard: a.beard === 'yok' ? null : a.beard, glasses: a.glasses, scarf: to(color, '#f3e6d2', dark ? .45 : .25), leg: man ? .056 : .05,
+    man, seed: a.seed, size: a.height / (man ? 175 : 173), girth: Math.min(1.42, Math.max(.86, 1 + (bmi - 22) * .024)), mood: moods[a.mood], style: { uzun: 'long', perde: 'curtain', kut: 'bob', topuz: 'bun', atkuyrugu: 'tail', kisa: 'short', kivircik: 'curly', cokkisa: 'buzz', kel: 'bald', basortusu: 'scarf' }[a.hair], hair, tips, brow: mul(hair, tips ? .42 : a.hairColor === 'sari' || a.hairColor === 'kir' ? .7 : 1.05), lash: mul(hair, tips ? .3 : .55), fine: !!a.fine, face: faceOf(a.face),
+    skin: clear, shade: `${r * .78 | 0},${g * .55 | 0},${b * .5 | 0}`, blush: `${Math.min(255, r * .97) | 0},${g * .63 | 0},${b * .62 | 0}`, lips: `${r * .83 | 0},${g * .44 | 0},${b * .47 | 0}`, eyes: [mul(eye, .4), eye, to(eye, '#ffffff', .42)], beard: a.beard === 'yok' ? null : a.beard, glasses: a.glasses, scarf: to(color, '#f3e6d2', dark ? .45 : .25), leg: man ? .056 : .05,
     outfit: { kind: { ceket: 'blazer', kazak: 'jumper', gomlek: 'shirt' }[a.outfit], shirt: a.outfit === 'gomlek' ? to(color, '#ffffff', dark ? .12 : .3) : '#f5f1ea', jacket: a.outfit === 'gomlek' ? undefined : color, trousers: a.trousers ? choices.trousers[a.trousers][1] : dark ? '#4a4c56' : '#2b303c', shoes: man ? '#3a2a22' : a.trousers === 'siyah' ? '#24222a' : '#231c1c' },
   };
 }
 
-const names = { kadin: ['Selin', 'Elif', 'Zeynep', 'Defne', 'Ayşe', 'Derya', 'Naz', 'Melis'], erkek: ['Deniz', 'Mert', 'Emre', 'Can', 'Kerem', 'Barış', 'Ozan', 'Murat'] }, jobs = ['Arayüz', 'Sunucu', 'Test', 'Tasarım', 'Veri'];
+const names = { kadin: ['Selin', 'Elif', 'Zeynep', 'Defne', 'Ayşe', 'Derya', 'Naz', 'Melis'], erkek: ['Deniz', 'Mert', 'Emre', 'Can', 'Kerem', 'Barış', 'Ozan', 'Murat'] }, english = { kadin: ['Emma', 'Olivia', 'Grace', 'Chloe', 'Lucy', 'Nora', 'Ruby', 'Alice'], erkek: ['Jack', 'Oliver', 'Henry', 'Leo', 'Noah', 'Sam', 'Max', 'Adam'] }, jobs = ['Arayüz', 'Sunucu', 'Test', 'Tasarım', 'Veri'];
 /** "Otomatik": a full set of answers. Names that are used already are not taken again. */
 export function anybody({ used = [], job, gender } = {}) {
-  const any = o => { const k = Object.keys(o); return k[Math.random() * k.length | 0] }, g = gender ?? any(choices.gender), man = g === 'erkek', free = names[g].filter(n => !used.includes(n)), height = Math.round((man ? 178 : 165) + (Math.random() + Math.random() - 1) * 17), bmi = 19.5 + Math.random() * Math.random() * 13;
-  return complete({ gender: g, name: free[Math.random() * free.length | 0] ?? `Çalışan ${used.length}`, job: job ?? jobs[Math.random() * jobs.length | 0], height, weight: Math.round(bmi * (height / 100) ** 2), mood: any(choices.mood), hair: (man ? ['kisa', 'kisa', 'kivircik', 'cokkisa', 'kel'] : ['uzun', 'kut', 'topuz', 'atkuyrugu', 'kivircik', 'kisa', 'basortusu', 'perde'])[Math.random() * (man ? 5 : 8) | 0], hairColor: any(choices.hairColor), skin: any(choices.skin), eyes: any(choices.eyes), outfit: any(choices.outfit), color: any(choices.color), beard: man ? any(choices.beard) : 'yok', glasses: Math.random() < .3, seed: 1 + Math.random() * 9999 | 0 });
+  const any = o => { const k = Object.keys(o); return k[Math.random() * k.length | 0] }, g = gender ?? any(choices.gender), man = g === 'erkek', free = (lang === 'en' ? english : names)[g].filter(n => !used.includes(n)), height = Math.round((man ? 178 : 165) + (Math.random() + Math.random() - 1) * 17), bmi = 19.5 + Math.random() * Math.random() * 13;
+  return complete({ gender: g, name: free[Math.random() * free.length | 0] ?? T('Çalışan {0}', used.length), job: job ?? T(jobs[Math.random() * jobs.length | 0]), height, weight: Math.round(bmi * (height / 100) ** 2), mood: any(choices.mood), hair: (man ? ['kisa', 'kisa', 'kivircik', 'cokkisa', 'kel'] : ['uzun', 'kut', 'topuz', 'atkuyrugu', 'kivircik', 'kisa', 'basortusu', 'perde'])[Math.random() * (man ? 5 : 8) | 0], hairColor: any(choices.hairColor), skin: any(choices.skin), eyes: any(choices.eyes), outfit: any(choices.outfit), color: any(choices.color), beard: man ? any(choices.beard) : 'yok', glasses: Math.random() < .3, seed: 1 + Math.random() * 9999 | 0 });
 }
 
 /** Reads a sentence like "uzun boylu, 185 cm, kumral, gözlüklü ve sakallı". Everything happens on this computer. */

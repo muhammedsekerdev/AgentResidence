@@ -8,6 +8,7 @@ import { Team } from './team.js';
 import { Crew, STUDIO } from './crew.js';
 import { You } from './you.js';
 import { Mirror } from './mirror.js';
+import { lang, speak, T } from './words.js';
 
 const ask = new URLSearchParams(location.search), host = window.chrome?.webview, wait = ms => new Promise(r => setTimeout(r, ms));
 const testing = ['shot', 'check', 'limits', 'lock', 'bake'].some(key => ask.has(key));
@@ -17,19 +18,19 @@ addEventListener('error', e => broke(e.error?.stack ?? e.message)); addEventList
 for (const kind of ['warn', 'error']) { const old = console[kind]; console[kind] = (...a) => { old(...a); tell({ type: 'log', text: kind + ' ' + a.map(x => x?.message ?? x).join(' ').slice(0, 600) }) } }
 const send = (type, name, bytes) => tell({ type, name, data: bytes.toBase64?.() ?? btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')) });
 
-const state = { view: ask.get('view') ?? 'desk', time: ask.get('time') ?? 'day', quality: ask.get('quality') ?? localStorage.quality ?? 'medium' };
-const began = performance.now();
+const state = { lang, view: ask.get('view') ?? 'desk', time: ask.get('time') ?? 'day', quality: ask.get('quality') ?? localStorage.quality ?? 'medium' };
+const began = performance.now(); document.documentElement.lang = lang; for (const e of document.querySelectorAll('nav button, #help')) e.textContent = T(e.textContent); document.getElementById('maker').setAttribute('aria-label', T('Kişi'));
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: ask.has('webgl') });
 renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; document.body.prepend(renderer.domElement); // our materials make the screen colors themselves
 await renderer.init(); const lap = (() => { let from = performance.now(); return name => { const n = performance.now(); note(`  ${name}: ${Math.round(n - from)} ms`); from = n } })(); note(`page and renderer: ${Math.round(performance.now())} ms`);
 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .05, 1800), canvas = renderer.domElement;
-const team = new Team(host, tell, !testing || ask.has('first')); await team.read(); if (ask.has('empty')) { team.projects = []; team.people = [] }
+const team = new Team(host, tell, !testing || ask.has('first')); await team.read(); if (testing && ask.has('chief') && team.chief) Object.assign(team.chief.answers, JSON.parse(ask.get('chief'))); if (ask.has('empty')) { team.projects = []; team.people = [] }
 const materials = await makeMaterials(); lap('textures'); const city = buildCity(); scene.add(city.group); lap('town');
 const files = { async read(name) { for (const from of ['./assets/light/', './data/light/']) { const r = await fetch(from + name).catch(() => null); if (r?.ok) return r } return null }, async keep(name, bytes) { send(ask.has('bake') ? 'file' : 'light', name, bytes) } };
 const light = new Light(renderer, city, materials, files, note), floor = new Residence(scene, materials, light, note);
 /** Questions to the program: the list of projects, or a folder that you choose. */
-let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = type => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, reply: nth }) });
+let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth }) });
 const game = { question, host, tell, note, testing, ask, state, scene, camera, renderer, canvas, materials, light, floor, team, lap }; window.residence = game;
 
 // ---------- where the camera is ----------
@@ -51,12 +52,12 @@ game.relight = (only = floor.rooms) => { const people = [...crew.staff.people, .
 game.setTime = name => { state.time = name; game.relight(); mark() };
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
-const step = t => { document.getElementById('wait').textContent = `Rezidans hazırlanıyor… %${Math.round(t * 100)}` }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
+const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
 const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people');
 
 // ---------- how many pictures in a second ----------
 const rateBox = document.getElementById('rate'), meter = { since: 0, n: 0, slow: 0, last: 0 };
-function count(ms) { meter.n++; if (meter.last) meter.slow = Math.max(meter.slow, ms - meter.last); meter.last = ms; if (ms - meter.since < 500) return; if (!rateBox.hidden) rateBox.textContent = `${Math.round(meter.n * 1000 / (ms - meter.since))} fps · en yavaş kare ${meter.slow.toFixed(1)} ms`; Object.assign(meter, { since: ms, n: 0, slow: 0 }) }
+function count(ms) { meter.n++; if (meter.last) meter.slow = Math.max(meter.slow, ms - meter.last); meter.last = ms; if (ms - meter.since < 500) return; if (!rateBox.hidden) rateBox.textContent = T('{0} fps · en yavaş kare {1} ms', Math.round(meter.n * 1000 / (ms - meter.since)), meter.slow.toFixed(1)); Object.assign(meter, { since: ms, n: 0, slow: 0 }) }
 if (ask.has('unlimited')) { rateBox.hidden = false; document.querySelector('[data-do^=limit]').setAttribute('aria-pressed', true) }
 
 let last = 0, turn = 0;
@@ -72,7 +73,7 @@ function frame(ms) {
 }
 Object.assign(game, { frame, draw, viewOf, resize });
 const mark = () => { for (const b of document.querySelectorAll('[data-do]')) { const [what, value] = b.dataset.do.split(':'); if (what in state) b.setAttribute('aria-pressed', state[what] === value) } };
-for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), news: v => crew.news(v), walk: () => you.getUp() })[what](value) };
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp() })[what](value) };
 game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
 if (repaint) { for (const { name, canvas } of painted) send('file', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: .9 })).arrayBuffer())); await wait(1500); tell({ type: 'end', ok: true }) }
 // Nobody chose a level yet: time a few frames, and take a lighter level if this card would not reach 300 in a second.

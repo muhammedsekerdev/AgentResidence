@@ -142,9 +142,9 @@ sealed class MainWindow : Form
     }
 
     /// <summary>In shot mode the page says when a picture is ready, and when the test is over.</summary>
-    Project? AskFolder()
+    Project? AskFolder(string title)
     {
-        using var dialog = new FolderBrowserDialog { Description = "Projenin klasörünü seç", UseDescriptionForTitle = true };
+        using var dialog = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true };
         return dialog.ShowDialog(this) == DialogResult.OK ? Projects.Read(dialog.SelectedPath) : null;
     }
 
@@ -161,7 +161,7 @@ sealed class MainWindow : Form
         }
         if (message.GetProperty("type").GetString() is "projects" or "folder")
         {
-            object? found = message.GetProperty("type").GetString() == "projects" ? await Task.Run(Projects.List) : AskFolder();
+            object? found = message.GetProperty("type").GetString() == "projects" ? await Task.Run(Projects.List) : AskFolder(message.GetProperty("title").GetString() ?? "");
             view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { reply = message.GetProperty("reply").GetInt32(), data = found }));
             return;
         }

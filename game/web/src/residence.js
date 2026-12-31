@@ -6,6 +6,7 @@ import { flat } from './shade.js';
 import { canvasOf } from './materials.js';
 import { buildBoss, buildHall, PITCH, WIDE } from './shared.js';
 import { lockFor, setSolids } from './walk.js';
+import { T } from './words.js';
 
 const SLOTS = [['N', 0], ['N', -1], ['N', 1], ['S', -1]]; for (let i = 2; i < 17; i++) SLOTS.push(['N', -i], ['N', i], ['S', -i], ['S', i]);
 const frustum = new THREE.Frustum(), M = new THREE.Matrix4(), pause = () => new Promise(r => setTimeout(r, 40));
@@ -54,6 +55,6 @@ export class Residence {
 const stripes = (pen, w, h) => { pen.fillStyle = '#f2ede2'; pen.fillRect(0, 0, w, h); pen.fillStyle = '#d9482b'; for (let x = -h; x < w; x += 64) { pen.beginPath(); pen.moveTo(x, h); pen.lineTo(x + h, 0); pen.lineTo(x + h + 32, 0); pen.lineTo(x + 32, h); pen.fill() } };
 const boards = name => (pen, W, H) => {
   for (let i = 0; i < 16; i++) { const x = i * W / 16, v = (i * 37 % 11) - 5; pen.fillStyle = `rgb(${201 + v * 2},${168 + v * 2},${121 + v})`; pen.fillRect(x, 0, W / 16, H); pen.strokeStyle = '#8f6c4240'; for (let q = 0; q < 9; q++) { pen.lineWidth = 1 + q % 3; pen.beginPath(); const gx = x + 8 + q * 13; pen.moveTo(gx, 0); pen.bezierCurveTo(gx + Math.sin(q + i) * 16, H * .3, gx - Math.sin(q * 2 + i) * 16, H * .7, gx, H); pen.stroke() } pen.fillStyle = '#5d452c'; pen.fillRect(x, 0, 2, H); for (const y of [40, H / 2, H - 40]) { pen.beginPath(); pen.arc(x + 14, y, 3, 0, 7); pen.fill() } }
-  pen.fillStyle = '#fbf6ea'; pen.beginPath(); pen.roundRect(W / 2 - 400, 70, 800, 236, 10); pen.fill(); pen.save(); pen.translate(W / 2 - 400, 70); pen.beginPath(); pen.rect(0, 0, 800, 26); pen.clip(); stripes(pen, 800, 26); pen.restore(); pen.textAlign = 'center'; pen.fillStyle = '#c23d22'; pen.font = '700 72px "Segoe UI"'; pen.fillText('BAKIM ÇALIŞMASI', W / 2, 184); pen.fillStyle = '#2a2433'; pen.font = '600 42px "Segoe UI"'; pen.fillText(`${name} ofisi yapılıyor`, W / 2, 256, 760);
+  pen.fillStyle = '#fbf6ea'; pen.beginPath(); pen.roundRect(W / 2 - 400, 70, 800, 236, 10); pen.fill(); pen.save(); pen.translate(W / 2 - 400, 70); pen.beginPath(); pen.rect(0, 0, 800, 26); pen.clip(); stripes(pen, 800, 26); pen.restore(); pen.textAlign = 'center'; pen.fillStyle = '#c23d22'; pen.font = '700 72px "Segoe UI"'; pen.fillText(T('BAKIM ÇALIŞMASI'), W / 2, 184, 740); pen.fillStyle = '#2a2433'; pen.font = '600 42px "Segoe UI"'; pen.fillText(T('{0} ofisi yapılıyor', name), W / 2, 256, 760);
 };
-const percent = n => (pen, W, H) => { pen.fillStyle = '#2a2433'; pen.fillRect(0, 0, W, H); pen.fillStyle = '#4a4356'; pen.fillRect(40, 58, W - 260, 44); pen.fillStyle = '#e8a13c'; pen.fillRect(40, 58, (W - 260) * n / 100, 44); pen.fillStyle = '#fff6e4'; pen.font = '700 64px "Segoe UI"'; pen.textAlign = 'right'; pen.textBaseline = 'middle'; pen.fillText(`%${n}`, W - 36, 82) };
+const percent = n => (pen, W, H) => { pen.fillStyle = '#2a2433'; pen.fillRect(0, 0, W, H); pen.fillStyle = '#4a4356'; pen.fillRect(40, 58, W - 260, 44); pen.fillStyle = '#e8a13c'; pen.fillRect(40, 58, (W - 260) * n / 100, 44); pen.fillStyle = '#fff6e4'; pen.font = '700 64px "Segoe UI"'; pen.textAlign = 'right'; pen.textBaseline = 'middle'; pen.fillText(T('%{0}', n), W - 36, 82) };

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { move, push } from './walk.js';
 import { makePerson } from './people.js';
 import { lookOf } from './looks.js';
+import { T } from './words.js';
 
 const limit = (v, a, b) => Math.max(a, Math.min(b, v)), RISE = new THREE.Vector3(0, 1, 0);
 export const CHAIR = { x: 0, z: 7.45 }; // the chair of the Patron
@@ -54,7 +55,7 @@ export class You {
   touch() { if (!this.walking || !this.free) return null; const list = this.zoom ? [this.zoom] : this.works(); if (!list.length) return null; this.ray.setFromCamera(this.mouse, this.game.camera); for (const work of list) { const hit = this.ray.intersectObject(work.mesh)[0]; if (hit && (this.zoom || hit.distance < 3.2)) return { work, tab: work.tabAt(hit.uv.x, hit.uv.y) } } return null }
   findScreen() {
     this.near = null; if (this.walking && !this.zoom) for (const work of this.works()) { const { p, face } = this.place(work), dx = p.x - this.eye.x, dz = p.z - this.eye.z, d = Math.hypot(dx, dz), looks = (-Math.sin(this.turn) * dx - Math.cos(this.turn) * dz) / d > .5; if (d < 2 && looks && -(dx * face.x + dz * face.z) > .1) this.near = work }
-    if (this.touched && !this.zoom && this.place(this.touched).p.distanceTo(this.eye) > 4) { this.touched.leave(); this.touched = null } const z = this.zoom, text = this.game.crew.busy ? '' : z ? `${z.pages.length > 1 ? 'Sekmeye tıkla · ' : ''}${z.long ? 'Tekerlek kaydırır · Ctrl + tekerlek yakınlaştırır' : 'Tekerlek yakınlaştırır'} · F kapatır` : this.body.hops > 1 ? `Hız ${this.speed.toFixed(1)} m/s` : this.near ? `F · Yakınlaştır${this.held ? ' · Tab ile sekmelere tıkla' : ''}` : this.walking && this.nearChair() ? 'E · Otur' : this.walking && !this.game.testing && !this.held ? 'İmleç açık · Tab ile kapat' : ''; if (this.hint.textContent !== text) { this.hint.textContent = text; this.hint.hidden = !text }
+    if (this.touched && !this.zoom && this.place(this.touched).p.distanceTo(this.eye) > 4) { this.touched.leave(); this.touched = null } const z = this.zoom, text = this.game.crew.busy ? '' : z ? [...(z.pages.length > 1 ? [T('Sekmeye tıkla')] : []), z.long ? T('Tekerlek kaydırır · Ctrl + tekerlek yakınlaştırır') : T('Tekerlek yakınlaştırır'), T('F kapatır')].join(' · ') : this.body.hops > 1 ? T('Hız {0} m/s', this.speed.toFixed(1)) : this.near ? [T('F · Yakınlaştır'), ...(this.held ? [T('Tab ile sekmelere tıkla')] : [])].join(' · ') : this.walking && this.nearChair() ? T('E · Otur') : this.walking && !this.game.testing && !this.held ? T('İmleç açık · Tab ile kapat') : ''; if (this.hint.textContent !== text) { this.hint.textContent = text; this.hint.hidden = !text }
   }
   toggleZoom() { if (this.zoom) { this.leaveScreen(); return this.hold() } if (!this.near) return; Object.assign(this, { zoom: this.near, far: 1 }); this.mouse.x = this.mouse.y = 0; this.zoomEye.copy(this.eye); this.keys.clear(); this.body.vx = this.body.vz = 0; this.release(); document.body.classList.add('close') }
   leaveScreen() { this.zoom?.leave(); this.zoom = null; document.body.classList.remove('close', 'hand') }

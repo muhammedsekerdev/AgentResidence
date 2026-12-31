@@ -2,6 +2,7 @@
 // The page is drawn again only when something changes, so it costs almost nothing.
 import * as THREE from 'three';
 import { screenPage } from './shade.js';
+import { T } from './words.js';
 
 const W = 1600, H = 900, FONT = '25px Consolas, "Cascadia Mono", monospace', ROW = 35, ROWS = 21;
 const words = /(\/\/.*$|'[^']*'|`[^`]*`|"[^"]*")|\b(import|from|export|default|function|const|let|return|if|else|await|async|new|test|expect)\b|\b(\d+)\b|([A-Za-z_]\w*)(?=\()/g;
@@ -43,7 +44,7 @@ export class WorkScreen {
         if (i === this.shown - 1 && this.shown < page.lines.length) { p.fillStyle = '#ffcb6b'; p.fillRect(at + 3, y - 14, 3, 28) }
       }
     }
-    const add = page?.lines?.slice(0, this.shown).filter(l => l[0] === '+').length ?? 0, less = page?.lines?.slice(0, this.shown).filter(l => l[0] === '-').length ?? 0; p.fillStyle = '#e4683c'; p.fillRect(0, H - 40, W, 40); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText(page?.lines ? `+${add}  −${less}` : page?.picture ? 'Ekran görüntüsü' : '', 26, H - 19); this.map.needsUpdate = true;
+    const add = page?.lines?.slice(0, this.shown).filter(l => l[0] === '+').length ?? 0, less = page?.lines?.slice(0, this.shown).filter(l => l[0] === '-').length ?? 0; p.fillStyle = '#e4683c'; p.fillRect(0, H - 40, W, 40); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText(page?.lines ? `+${add}  −${less}` : page?.picture ? T('Ekran görüntüsü') : '', 26, H - 19); this.map.needsUpdate = true;
   }
 }
 
@@ -52,8 +53,8 @@ const lines = text => text.replace(/^\n/, '').split('\n').map(l => [l[0], l.slic
 const loginPicture = () => {
   const c = document.createElement('canvas'); c.width = 1280; c.height = 720; const p = c.getContext('2d'), g = p.createLinearGradient(0, 0, 1280, 720); g.addColorStop(0, '#f4e3c8'); g.addColorStop(1, '#d98f6b'); p.fillStyle = g; p.fillRect(0, 0, 1280, 720);
   for (let i = 0; i < 26; i++) { p.fillStyle = ['#8c3b2e', '#2f5a5c', '#c98b3a', '#3b4a6b', '#5d6f4e'][i * 7 % 5]; const h = 150 + i * 53 % 90; p.fillRect(40 + i * 21, 610 - h, 18, h) } p.fillStyle = '#6b4730'; p.fillRect(30, 610, 560, 14); p.fillStyle = '#fffaf1'; p.beginPath(); p.roundRect(720, 110, 430, 500, 26); p.fill();
-  p.fillStyle = '#2a2433'; p.font = '600 40px Georgia'; p.fillText('Kitap Kulübü', 768, 190); p.font = '22px "Segoe UI"'; p.fillStyle = '#6b6275'; p.fillText('Okuduklarını arkadaşlarınla paylaş.', 768, 228); for (const [y, t] of [[270, 'E-posta'], [360, 'Şifre']]) { p.fillStyle = '#4a4254'; p.font = '18px "Segoe UI"'; p.fillText(t, 768, y); p.strokeStyle = '#d3c7b6'; p.lineWidth = 2; p.beginPath(); p.roundRect(768, y + 12, 334, 46, 10); p.stroke() }
-  p.fillStyle = '#2f7f5b'; p.beginPath(); p.roundRect(768, 462, 334, 54, 12); p.fill(); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText('Giriş yap', 890, 496); return c;
+  p.fillStyle = '#2a2433'; p.font = '600 40px Georgia'; p.fillText(T('Kitap Kulübü'), 768, 190); p.font = '22px "Segoe UI"'; p.fillStyle = '#6b6275'; p.fillText(T('Okuduklarını arkadaşlarınla paylaş.'), 768, 228); for (const [y, t] of [[270, T('E-posta')], [360, T('Şifre')]]) { p.fillStyle = '#4a4254'; p.font = '18px "Segoe UI"'; p.fillText(t, 768, y); p.strokeStyle = '#d3c7b6'; p.lineWidth = 2; p.beginPath(); p.roundRect(768, y + 12, 334, 46, 10); p.stroke() }
+  p.fillStyle = '#2f7f5b'; p.beginPath(); p.roundRect(768, 462, 334, 54, 12); p.fill(); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText(T('Giriş yap'), 890, 496); return c;
 };
 const code = (file, text) => ({ file, lines: lines(text) });
 const api = code('session.ts', `
@@ -95,30 +96,30 @@ const api = code('session.ts', `
 +    event.preventDefault();
 +    const result = await signIn(email, password);
 +    if (result.ok) return onDone(result.user);
-+    setError('E-posta ya da şifre yanlış.');
++    setError('${T('E-posta ya da şifre yanlış.')}');
 +  }
  
    return (
 -    <form>
 +    <form onSubmit={send}>
-+      <TextField label="E-posta" value={email} onChange={setEmail} />
-+      <TextField label="Şifre" type="password" onChange={setPassword} />
++      <TextField label="${T('E-posta')}" value={email} onChange={setEmail} />
++      <TextField label="${T('Şifre')}" type="password" onChange={setPassword} />
 +      {error && <p role="alert">{error}</p>}
-       <Button>Giriş yap</Button>
+       <Button>${T('Giriş yap')}</Button>
      </form>
    );
  }`), test = code('LoginForm.test.tsx', `
  import { render, screen } from './setup';
  import { LoginForm } from './LoginForm';
  
-+test('yanlış şifrede uyarı çıkar', async () => {
++test('${T('yanlış şifrede uyarı çıkar')}', async () => {
 +  const { user } = render(<LoginForm onDone={fail} />);
-+  await user.type(screen.getByLabelText('E-posta'), 'a@ornek.test');
-+  await user.click(screen.getByText('Giriş yap'));
++  await user.type(screen.getByLabelText('${T('E-posta')}'), 'a@example.test');
++  await user.click(screen.getByText('${T('Giriş yap')}'));
 +  expect(screen.getByRole('alert')).toBeVisible();
 +});
 +
-+test('doğru şifrede ana sayfa açılır', async () => {
++test('${T('doğru şifrede ana sayfa açılır')}', async () => {
 +  const done = watch();
 +  render(<LoginForm onDone={done} />);
 +  expect(done).toHaveBeenCalledTimes(1);
@@ -128,21 +129,21 @@ const api = code('session.ts', `
 -export const render = renderPage;
 +export function render(page) {
 +  return { ...renderPage(page), user: createUser() };
-+}`), table = code('0007_kitaplar.sql', `
-+create table kitaplar (
++}`), table = code('0007_books.sql', `
++create table books (
 +  id        integer primary key,
-+  baslik    text not null,
-+  yazar     text not null,
-+  sayfa     integer check (sayfa > 0)
++  title     text not null,
++  author    text not null,
++  pages     integer check (pages > 0)
 +);
 +
-+create index kitaplar_yazar on kitaplar (yazar);`), books = code('books.ts', `
++create index books_author on books (author);`), books = code('books.ts', `
  import { db } from './db';
  
 +export const byAuthor = name =>
-+  db.all('select * from kitaplar where yazar = ?', [name]);
++  db.all('select * from books where author = ?', [name]);
 +
- export const allBooks = () => db.all('select * from kitaplar');`);
+ export const allBooks = () => db.all('select * from books');`);
 const game = code('turn.ts', `
  import { cards, roll } from './deck';
  
@@ -158,35 +159,35 @@ const game = code('turn.ts', `
  }`), balance = code('turn.test.ts', `
  import { endTurn } from './turn';
  
-+test('ordu büyürse altın azalır', () => {
++test('${T('ordu büyürse altın azalır')}', () => {
 +  const land = { gold: 10, tax: 4, army: 6, trust: 50 };
 +  endTurn({ lands: [land], turn: 1, seed: 7 });
 +  expect(land.gold).toBe(2);
 +});`), lessonPage = code('lesson.ts', `
  export const lesson = {
-   title: 'Fonksiyon nedir?',
+   title: '${T('Fonksiyon nedir?')}',
 -  steps: [],
 +  steps: [
-+    'Fonksiyon bir tariftir.',
-+    'Girdi alır, iş yapar, sonuç verir.',
-+    'Aynı tarif tekrar tekrar kullanılır.',
++    '${T('Fonksiyon bir tariftir.')}',
++    '${T('Girdi alır, iş yapar, sonuç verir.')}',
++    '${T('Aynı tarif tekrar tekrar kullanılır.')}',
 +  ],
-+  example: 'const topla = (a, b) => a + b;',
++  example: '${T('const topla = (a, b) => a + b;')}',
  };`), quiz = code('quiz.ts', `
  import { lesson } from './lesson';
  
 +export function check(answer) {
 +  const right = answer.includes('=>');
-+  return right ? 'Doğru!' : 'Bir daha dene: ok işareti eksik.';
++  return right ? '${T('Doğru!')}' : '${T('Bir daha dene: ok işareti eksik.')}';
 +}`);
-let picture; const samples = { manager: () => [test, setup], w1: () => [form, api, style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }], w2: () => [table, books], w3: () => [api, test], w4: () => [style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }] };
+let picture; const samples = { manager: () => [test, setup], w1: () => [form, api, style, { name: T('giris-sayfasi.png'), picture: picture ??= loginPicture() }], w2: () => [table, books], w3: () => [api, test], w4: () => [style, { name: T('giris-sayfasi.png'), picture: picture ??= loginPicture() }] };
 
 /** Made-up pages for a desk. The project decides what they are about. */
 export function samplesFor(kind, desk, team) {
-  if (desk === 'chief') return [{ name: 'projeler', picture: overview(team) }]; const set = { strategy: [[game, balance], [balance, game], [game], [balance]], learning: [[lessonPage, quiz], [quiz, lessonPage], [lessonPage], [quiz]] }[kind]; if (!set) return samples[desk](); return desk === 'manager' ? [balance, quiz].slice(kind === 'learning' ? 1 : 0, kind === 'learning' ? 2 : 1) : set[desk[1] - 1];
+  if (desk === 'chief') return [{ name: T('projeler'), picture: overview(team) }]; const set = { strategy: [[game, balance], [balance, game], [game], [balance]], learning: [[lessonPage, quiz], [quiz, lessonPage], [lessonPage], [quiz]] }[kind]; if (!set) return samples[desk](); return desk === 'manager' ? [balance, quiz].slice(kind === 'learning' ? 1 : 0, kind === 'learning' ? 2 : 1) : set[desk[1] - 1];
 }
 /** The head coordinator sees all projects. */
 function overview(team) {
-  const c = document.createElement('canvas'); c.width = 1520; c.height = 760; const p = c.getContext('2d'); p.fillStyle = '#121826'; p.fillRect(0, 0, 1520, 760); p.fillStyle = '#eef2ff'; p.font = '600 44px "Segoe UI"'; p.fillText('Bütün projeler', 40, 70);
-  team.projects.slice(0, 5).forEach((q, i) => { const y = 120 + i * 124; p.fillStyle = '#1b2437'; p.beginPath(); p.roundRect(40, y, 1440, 104, 16); p.fill(); p.fillStyle = '#e4683c'; p.fillRect(40, y + 20, 7, 64); p.fillStyle = '#eef2ff'; p.font = '600 32px "Segoe UI"'; p.fillText(q.name, 76, y + 46, 560); p.fillStyle = '#93a1c6'; p.font = '24px "Segoe UI"'; p.fillText(q.about, 76, y + 82, 900); const n = team.workersOf(q).length; p.fillText(`${n} çalışan`, 1010, y + 62); for (let k = 0; k < 10; k++) { p.fillStyle = k < 3 + (i * 7 + 4) % 7 ? '#2f9f74' : '#2b3650'; p.fillRect(1190 + k * 27, y + 40, 20, 26) } }); return c;
+  const c = document.createElement('canvas'); c.width = 1520; c.height = 760; const p = c.getContext('2d'); p.fillStyle = '#121826'; p.fillRect(0, 0, 1520, 760); p.fillStyle = '#eef2ff'; p.font = '600 44px "Segoe UI"'; p.fillText(T('Bütün projeler'), 40, 70);
+  team.projects.slice(0, 5).forEach((q, i) => { const y = 120 + i * 124; p.fillStyle = '#1b2437'; p.beginPath(); p.roundRect(40, y, 1440, 104, 16); p.fill(); p.fillStyle = '#e4683c'; p.fillRect(40, y + 20, 7, 64); p.fillStyle = '#eef2ff'; p.font = '600 32px "Segoe UI"'; p.fillText(q.name, 76, y + 46, 560); p.fillStyle = '#93a1c6'; p.font = '24px "Segoe UI"'; p.fillText(q.about, 76, y + 82, 900); const n = team.workersOf(q).length; p.fillText(T('{0} çalışan', n), 1010, y + 62); for (let k = 0; k < 10; k++) { p.fillStyle = k < 3 + (i * 7 + 4) % 7 ? '#2f9f74' : '#2b3650'; p.fillRect(1190 + k * 27, y + 40, 20, 26) } }); return c;
 }

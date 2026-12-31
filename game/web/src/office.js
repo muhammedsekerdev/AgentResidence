@@ -4,17 +4,18 @@ import * as THREE from 'three';
 import { HIGH, PI, FRAME, Room, board, chart, lesson, nameplate, poster, worldMap } from './build.js';
 import { ball, block, lathe, pick, random, ring, round, tube } from './parts.js';
 import * as F from './furniture.js';
+import { T } from './words.js';
 
 /** What a project can be about. `words` find the kind in the sentence that describes the project. */
 export const kinds = {
-  books: { label: 'Kitap ve gezi', words: ['kitap', 'edebiyat', 'hikaye', 'hikâye', 'gezi', 'tur', 'seyahat', 'yazar', 'roman', 'blog'], accent: '#2f6f70', floor: 'oak', desks: 'island', wall: 'books', corner: 'travel', roof: 'slats' },
-  strategy: { label: 'Strateji ve oyun', words: ['strateji', 'oyun', 'savaş', 'ülke', 'oyuncu', 'steam', 'harita'], accent: '#27395c', floor: 'walnut', desks: 'flank', wall: 'map', corner: 'table', roof: 'ring' },
-  learning: { label: 'Eğitim', words: ['öğren', 'eğitim', 'ders', 'okul', 'kurs', 'öğret', 'sınav'], accent: '#e8a13c', floor: 'oak', desks: 'pairs', wall: 'lesson', corner: 'class', roof: 'discs' },
-  shop: { label: 'Mağaza', words: ['mağaza', 'satış', 'ticaret', 'sipariş', 'ürün', 'market', 'müşteri', 'rezervasyon'], accent: '#a8553f', floor: 'walnut', desks: 'pairs', wall: 'goods', corner: 'travel', roof: 'slats' },
-  data: { label: 'Veri ve finans', words: ['veri', 'finans', 'banka', 'rapor', 'muhasebe', 'fatura', 'analiz', 'borsa'], accent: '#3b4a6b', floor: 'walnut', desks: 'flank', wall: 'charts', corner: 'lounge', roof: 'ring' },
+  books: { label: 'Kitap ve gezi', words: ['kitap', 'edebiyat', 'hikaye', 'hikâye', 'gezi', 'turlar', 'turu', 'seyahat', 'yazar', 'roman', 'blog', 'book', 'travel', 'story', 'stories', 'novel', 'trip', 'reader'], accent: '#2f6f70', floor: 'oak', desks: 'island', wall: 'books', corner: 'travel', roof: 'slats' },
+  strategy: { label: 'Strateji ve oyun', words: ['strateji', 'oyun', 'savaş', 'ülke', 'oyuncu', 'steam', 'harita', 'strategy', 'game', 'war', 'countr', 'player'], accent: '#27395c', floor: 'walnut', desks: 'flank', wall: 'map', corner: 'table', roof: 'ring' },
+  learning: { label: 'Eğitim', words: ['öğren', 'eğitim', 'ders', 'okul', 'kurs', 'öğret', 'sınav', 'learn', 'education', 'lesson', 'school', 'course', 'teach', 'exam', 'quiz', 'student'], accent: '#e8a13c', floor: 'oak', desks: 'pairs', wall: 'lesson', corner: 'class', roof: 'discs' },
+  shop: { label: 'Mağaza', words: ['mağaza', 'satış', 'ticaret', 'sipariş', 'ürün', 'market', 'müşteri', 'rezervasyon', 'shop', 'store', 'sale', 'order', 'product', 'customer', 'booking'], accent: '#a8553f', floor: 'walnut', desks: 'pairs', wall: 'goods', corner: 'travel', roof: 'slats' },
+  data: { label: 'Veri ve finans', words: ['veri', 'finans', 'banka', 'rapor', 'muhasebe', 'fatura', 'analiz', 'borsa', 'data', 'finance', 'bank', 'report', 'accounting', 'invoice', 'analy', 'stock'], accent: '#3b4a6b', floor: 'walnut', desks: 'flank', wall: 'charts', corner: 'lounge', roof: 'ring' },
   studio: { label: 'Genel', words: [], accent: '#5d7a5a', floor: 'oak', desks: 'island', wall: 'posters', corner: 'lounge', roof: 'discs' },
 };
-export const guessKind = text => { const t = text.toLocaleLowerCase('tr'), count = k => kinds[k].words.filter(w => t.includes(w)).length; return Object.keys(kinds).reduce((a, b) => count(b) > count(a) ? b : a, 'studio') };
+export const guessKind = text => { const parts = text.toLocaleLowerCase('tr').split(/[^\p{L}]+/u), count = k => kinds[k].words.filter(w => parts.some(p => p.startsWith(w))).length; return Object.keys(kinds).reduce((a, b) => count(b) > count(a) ? b : a, 'studio') };
 export const accents = { petrol: ['Petrol', '#2f6f70'], lacivert: ['Lacivert', '#27395c'], hardal: ['Hardal', '#e8a13c'], kiremit: ['Kiremit', '#a8553f'], yesil: ['Yeşil', '#5d7a5a'], mor: ['Mor', '#6a5488'], gul: ['Gül', '#c27a80'], gri: ['Gri', '#7c828c'] };
 export const floors = { oak: 'Açık meşe', walnut: 'Koyu ceviz', carpet: 'Halı' };
 
@@ -59,13 +60,13 @@ const roofs = {
 
 /** spec: { name, kind, accent, floor, rules, notes }. `left` and `right` say if the town is outside on that side. */
 export function buildOffice(materials, id, spec, { at, turn, left, right }) {
-  const plan = kinds[spec.kind] ?? kinds.studio, r = new Room(id, materials, { at, turn, size: { x: [-5.45, 5.45], z: [-7.95, 0] }, seed: 20261231 }), { k, top } = r, accent = spec.accent ?? plan.accent, floor = spec.floor ?? plan.floor; r.kind = 'office'; r.name = spec.name; r.soft = '#' + new THREE.Color(accent).lerp(new THREE.Color('#d8d2c4'), .35).getHexString(); r.notes = spec.notes ?? [['Renkleri palet dosyasından al', '#ffe27a'], ['Mobil görünümü de dene', '#ffb3a7'], ['İş bitince ekran görüntüsü getir', '#a9e2c8']];
+  const plan = kinds[spec.kind] ?? kinds.studio, r = new Room(id, materials, { at, turn, size: { x: [-5.45, 5.45], z: [-7.95, 0] }, seed: 20261231 }), { k, top } = r, accent = spec.accent ?? plan.accent, floor = spec.floor ?? plan.floor; r.kind = 'office'; r.name = spec.name; r.soft = '#' + new THREE.Color(accent).lerp(new THREE.Color('#d8d2c4'), .35).getHexString(); r.notes = spec.notes ?? [[T('Renkleri palet dosyasından al'), '#ffe27a'], [T('Mobil görünümü de dene'), '#ffb3a7'], [T('İş bitince ekran görüntüsü getir'), '#a9e2c8']];
   k.add({ oak: 'floorOak', walnut: 'floorWalnut', carpet: 'carpet' }[floor], block(11, .1, 8), [0, -.05, -4]); k.add('concrete', block(11.3, .3, 8.3), [0, -.26, -4]);
   r.windows([0, 0, -8], 0, 11, 6); for (const [s, free] of [[-1, left], [1, right]]) if (free && s < 0) r.windows([-5.5, 0, -4], PI / 2, 8, 5); else { k.add('wall', block(.14, HIGH + .06, 8.1), [s * 5.52, HIGH / 2 + .03, -4], s > 0 ? { color: accent } : {}); r.solid(s * 5.4, s * 5.6, -8, 0); k.add('satin', block(.02, .09, 7.9), [s * 5.44, .045, -4], { color: '#26272d' }) } r.solid(-5.6, 5.6, -8.2, -7.78);
   for (const x of [-5.5, 5.5]) k.add('concrete', block(.34, HIGH, .34), [x, HIGH / 2, -8], { color: '#d9d4cc' }); r.front(1); r.image(nameplate(spec.name, '#' + new THREE.Color(accent).lerp(new THREE.Color('#1d1a26'), .45).getHexString()), 2.7, .42, [0, 2.86, .053], 0, [1024, 160], { clear: true });
   deskPlans[plan.desks](r); k.at([5.45, 0, plan.desks === 'pairs' ? -4.75 : plan.desks === 'flank' ? -4.2 : -3.75], -PI / 2, () => wallPlans[plan.wall](r)); corners[plan.corner](r); roofs[plan.roof](r);
   // the rules of this project
-  const z = -1.05, s = plan.desks === 'pairs' || plan.desks === 'flank' ? -1 : 1, x = s * 5.45; if (s > 0 || !left) { r.image(board('Ofis kuralları', spec.rules), 1.8, .92, [x - s * .04, 1.55, z], -s * PI / 2, [1024, 512]); for (const y of [1.08, 2.02]) k.add('steel', round(.025, .025, 1.86, .005), [x - s * .04, y, z]) } else { k.at([-2.3, 0, -.32], 0, () => { r.image(board('Ofis kuralları', spec.rules), 1.7, .86, [0, 1.6, -.03], PI, [1024, 512]); k.add('satin', round(1.76, .92, .03, .008), [0, 1.6, 0], { color: '#dcdcd8' }); for (const q of [-1, 1]) k.add('steel', round(.03, 1.9, .03, .006), [q * .86, 1, 0]) }) }
+  const z = -1.05, s = plan.desks === 'pairs' || plan.desks === 'flank' ? -1 : 1, x = s * 5.45; if (s > 0 || !left) { r.image(board(T('Ofis kuralları'), spec.rules), 1.8, .92, [x - s * .04, 1.55, z], -s * PI / 2, [1024, 512]); for (const y of [1.08, 2.02]) k.add('steel', round(.025, .025, 1.86, .005), [x - s * .04, y, z]) } else { k.at([-2.3, 0, -.32], 0, () => { r.image(board(T('Ofis kuralları'), spec.rules), 1.7, .86, [0, 1.6, -.03], PI, [1024, 512]); k.add('satin', round(1.76, .92, .03, .008), [0, 1.6, 0], { color: '#dcdcd8' }); for (const q of [-1, 1]) k.add('steel', round(.03, 1.9, .03, .006), [q * .86, 1, 0]) }) }
   if (left) { F.bigLeaf(k, [-5.0, 0, -.65], 1); r.solid(-5.3, -4.75, -.9, -.4) } else { F.swordPlant(k, [-5.05, 0, -.45], 1); r.solid(-5.25, -4.85, -.65, -.25) } F.swordPlant(k, [1.35, 0, -.42], 1); r.solid(1.15, 1.55, -.62, -.22); if (plan.corner !== 'class') { F.tree(k, [-4.95, 0, -7.45], 2.2); r.solid(-5.2, -4.65, -7.7, -7.15) }
   top.add('wall', block(11.2, .1, 8.1), [0, HIGH + .05, -4], { color: '#fbf8f2' }); r.lights([[1, -1], [-1, -1], [.6, -6.6], [2.6, -6.9]]); return r.finish();
 }
