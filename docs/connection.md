@@ -19,7 +19,7 @@ Requests come through `--permission-prompt-tool`. This is a small MCP server ins
 
 ## How the game uses it
 
-`game/app/Agents.cs` starts the programs, `game/app/Desk.cs` is the small server, and `game/web/src/agents.js` decides who hears what.
+`game/app/Agents.cs` starts the programs, `game/app/Desk.cs` is the small server, `game/web/src/agents.js` decides who hears what, and `game/web/src/reports.js` brings finished work to you.
 
 - One person is one process and one session. The game keeps only the session number, in `team.json`.
 - An agent can also take over a talk that you already have in Claude Code. The game shows the titles of the talks of a project, and you choose a look for each one. It goes on with `--resume`, without a copy, so the agent remembers everything, and what you write in the game goes to the same talk.
@@ -27,13 +27,15 @@ Requests come through `--permission-prompt-tool`. This is a small MCP server ins
 - Every agent has its own random key. The key goes through the environment of that process, not through the command line. A request with an `Origin` header (a web page) is refused.
 - The page can answer only "yes", "no", or the answers to a question. It cannot change what the agent asked for.
 - The coordinator has one more tool, `give_task`. It starts a turn of a worker, and that worker asks you like everybody else.
+- Finished work and errors go from the worker to the coordinator, then to the head coordinator, then to you. This is only walking and ready sentences, no agent runs for it. It also works while the head coordinator is busy. Permission requests and questions do not go this way: that agent comes to you directly.
+- A report stays in `team.json` until you answered its card, so it is still there after the game was closed. The next message that you write to the head coordinator also contains the reports that are new for this agent, at most 20 and 300 letters each.
 - At most five agents run at the same time, the others wait. A process without work closes after five minutes, and the session goes on with `--resume`.
 - All processes are in one Windows job, so they end with the game, also after a crash.
 - The coordinator can ask to change the rules of the office (`change_rules`). You see the change on a card first.
 - If you describe an office in your own words, one short run of Claude without any tools makes the plan of the room. The game checks every number in this plan and builds the room itself.
 - An answer can take hours. The server sends a sign of life every 15 seconds, and the time limits for silent tools are switched off for these processes.
 
-Tested with a pretend program (`game/test/pretend.cs`, costs nothing): the whole way of an order, yes, no with a reason, questions, stop, go on, an error, and seven agents at once. Tested with the real one and a small model: an order, a task, a change after a yes, a command after a no, the end, and an answer after six minutes.
+Tested with a pretend program (`game/test/pretend.cs`, costs nothing): the whole way of an order, yes, no with a reason, questions, stop, go on, an error, seven agents at once, and the way of the reports to you. Tested with the real one and a small model: an order, a task, a change after a yes, a command after a no, the end, and an answer after six minutes.
 
 ## One talk, two places
 

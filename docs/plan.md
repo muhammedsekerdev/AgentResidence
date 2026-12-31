@@ -7,13 +7,14 @@
 - Speed is more important than effects. The target is a GTX 1050 Ti with 300 frames a second. See [speed.md](speed.md).
 - The look is anime people in an office that feels real.
 - An agent can be a talk that you already have in Claude Code. The game and Claude Code use the same talk. Hooks are a separate question for later.
+- Finished work goes up: worker, coordinator, head coordinator, you. Requests and questions come to you directly.
 - The manager talks with ready sentences. A model runs only when you write, or when you press "Özet ver" (give a summary).
 - The app never says yes to a permission request. It shows all details and you decide.
 
 ## Now
 
 - **Real agents.** Every person except you is one Claude Code session on your computer. Nothing starts before you write something and say yes to the folder of the project. See [connection.md](connection.md).
-- **Orders.** The coordinator of the project gets your words, splits the work, and gives the parts to the workers. When all parts are ready, the coordinator checks them and walks to you.
+- **Orders.** The coordinator of the project gets your words, splits the work, and gives the parts to the workers. When all parts are ready, the coordinator checks them and tells the head coordinator. The head coordinator walks to you and says the project, the name and the report. Reports that come close together come in one visit. A job that stopped with an error goes the same way, and you can start it again from the card. If there is no head coordinator, the coordinator comes.
 - **Requests.** A worker who needs your permission runs to you. The card shows the whole command or the whole change. You say yes or no, and you can write why. Questions come with ready answers and a place for your own.
 - **Talk.** Press T in front of somebody, or use the team list. You can also stop a job or ask for a summary.
 - **Screens** show the changed lines, the terminal, the pictures and the words of that agent. After the game starts again they are empty until the agent works.
