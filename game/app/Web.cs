@@ -9,11 +9,24 @@ namespace AgentResidence;
 /// It is separate from the game: its own folder, its own process, and no way from a web page into the game.
 /// History and sign-ins stay in that folder on this computer. We never read the data of another browser.
 /// </summary>
-sealed class Web(Form window, string folder, bool test, Action<object> tell) : IDisposable
+sealed class Web : IDisposable
 {
+    readonly Form window;
+    readonly string folder, historyFile, tabsFile;
+    readonly bool test;
+    readonly Action<object> tell;
+
+    public Web(Form window, string folder, bool test, Action<object> tell)
+    {
+        (this.window, this.folder, this.test, this.tell) = (window, folder, test, tell);
+        (historyFile, tabsFile) = (Path.Combine(folder, "history.jsonl"), Path.Combine(folder, "tabs.json"));
+        keeping.Tick += async (_, _) => await KeepSignInsAsync();
+    }
+
     const int MostTabs = 12;
     readonly Dictionary<string, Screen> screens = [];
-    readonly string historyFile = Path.Combine(folder, "history.jsonl");
+    readonly System.Windows.Forms.Timer keeping = new() { Interval = 1500 };
+    bool closing;
     Task<CoreWebView2Environment>? environment;
 
     sealed class Tab(WebView2 view)
@@ -21,8 +34,9 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
         static int count;
         public int Id { get; } = ++count;
         public WebView2 View => view;
-        public CoreWebView2 Core => view.CoreWebView2;
-        public bool Loading;
+        public CoreWebView2? Core => view.IsDisposed ? null : view.CoreWebView2;
+        public string? Later, Name; // a tab of the last time. It is loaded when you open it
+        public bool Loading, Waking;
         public bool Pictures;
         public string? Address, Title; // the page that is not in the history yet
     }
@@ -57,14 +71,15 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
                 break;
             case "go":
                 if (Address(m.GetProperty("url").GetString() ?? "") is not { } address) break;
-                if (tab is null) await AddAsync(s, address); else tab.Core.Navigate(address);
+                if (tab is null) await AddAsync(s, address); else tab.Core?.Navigate(address);
                 break;
+            case "open": await OpenAsync(s, Address(m.GetProperty("url").GetString() ?? "") ?? "about:blank"); break;
             case "new": await AddAsync(s, Address(m.GetProperty("url").GetString() ?? "") ?? "about:blank"); break;
-            case "select": if (tab is not null) { s.Now = tab; Arrange(s); Say(s); } break;
+            case "select": if (tab is not null) { s.Now = tab; await WakeAsync(s, tab); Arrange(s); Say(s); } break;
             case "shut": if (tab is not null) Shut(s, tab); break;
-            case "back": tab?.Core.GoBack(); break;
-            case "forward": tab?.Core.GoForward(); break;
-            case "reload": tab?.Core.Reload(); break;
+            case "back": tab?.Core?.GoBack(); break;
+            case "forward": tab?.Core?.GoForward(); break;
+            case "reload": tab?.Core?.Reload(); break;
             case "volume": s.Volume = Math.Clamp(m.GetProperty("value").GetDouble(), 0, 1); if (s.Now is { } loud) await SoundAsync(s, loud); break;
             case "fill": await FillAsync(s, m.GetProperty("yes").GetBoolean()); break;
             case "watch": await WatchAsync(s, m.GetProperty("yes").GetBoolean()); break;
@@ -90,18 +105,44 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
     async Task<Tab?> AddAsync(Screen s, string? address)
     {
         if (s.Tabs.Count >= MostTabs) return null;
+        var tab = new Tab(new WebView2 { Visible = false, Bounds = s.Place, DefaultBackgroundColor = Color.White });
+        s.Tabs.Add(tab);
+        s.Now = tab;
+        await WakeAsync(s, tab);
+        Arrange(s);
+        if (address is not null) tab.Core?.Navigate(address);
+        Say(s);
+        return tab;
+    }
+
+    /// <summary>The tabs of the last time come back. Only the open one is loaded now, the others when you click them.</summary>
+    async Task OpenAsync(Screen s, string home)
+    {
+        var old = s.Tabs.Count == 0 && s.Name == "pc" ? ReadTabs() : [];
+        if (old.Length == 0) { await AddAsync(s, home); return; }
+        foreach (var t in old) s.Tabs.Add(new Tab(new WebView2 { Visible = false, Bounds = s.Place, DefaultBackgroundColor = Color.White }) { Later = t.Url, Name = t.Title });
+        s.Now = s.Tabs[Math.Max(0, Array.FindIndex(old, t => t.On))];
+        await WakeAsync(s, s.Now);
+        Arrange(s);
+        Say(s);
+    }
+
+    async Task WakeAsync(Screen s, Tab tab)
+    {
+        if (tab.Core is not null || tab.Waking) return;
+        tab.Waking = true;
+        var view = tab.View;
         // A test window lies outside the desktop, so Windows says that nobody sees it.
         environment ??= CoreWebView2Environment.CreateAsync(null, Path.Combine(folder, "profile"), new CoreWebView2EnvironmentOptions(test ? "--disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion --mute-audio" : ""));
-        var view = new WebView2 { Visible = false, Bounds = s.Place, DefaultBackgroundColor = Color.White };
         window.Controls.Add(view);
         await view.EnsureCoreWebView2Async(await environment);
-        var tab = new Tab(view);
+        if (view.IsDisposed) return;
         var core = view.CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         core.NavigationStarting += (_, e) => { if (!Allowed(e.Uri)) e.Cancel = true; else { tab.Loading = true; Say(s); } };
-        core.NavigationCompleted += async (_, _) => { tab.Loading = false; Say(s); await SoundAsync(s, tab); if (s.Filled && tab == s.Now) await FillAsync(s, true); };
-        core.SourceChanged += async (_, _) => { Say(s); await RememberAsync(tab); };
+        core.NavigationCompleted += async (_, _) => { tab.Loading = false; Say(s); keeping.Stop(); keeping.Start(); await SoundAsync(s, tab); if (s.Filled && tab == s.Now) await FillAsync(s, true); };
+        core.SourceChanged += async (_, _) => { tab.Later = null; Say(s); await RememberAsync(tab); };
         core.HistoryChanged += (_, _) => Say(s);
         core.DocumentTitleChanged += (_, _) => { if (tab.Address == core.Source) tab.Title = core.DocumentTitle; Say(s); };
         core.IsDocumentPlayingAudioChanged += (_, _) => Say(s);
@@ -115,13 +156,8 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
             using var later = e.GetDeferral(); // a sign-in window must know the page that opened it
             if (await AddAsync(s, null) is { } next) e.NewWindow = next.Core;
         };
-        s.Tabs.Add(tab);
-        s.Now = tab;
-        Arrange(s);
-        if (address is not null) core.Navigate(address);
-        Say(s);
+        if (tab.Later is { } later) core.Navigate(later);
         if (s.Watched) await StartPicturesAsync(s, tab);
-        return tab;
     }
 
     static bool Allowed(string address) => address.StartsWith("https://") || address.StartsWith("http://") || address.StartsWith("about:") || address.StartsWith("blob:") || address.StartsWith("data:");
@@ -139,19 +175,20 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
 
     void Say(Screen s)
     {
-        if (s.Now is not { View.IsDisposed: false } now) { tell(new { web = s.Name, @event = new { tabs = Array.Empty<object>() } }); return; }
+        if (s.Name == "pc" && !closing) WriteTabs(s);
+        if (s.Now is not { Core: { } core } now) { if (s.Tabs.Count == 0) tell(new { web = s.Name, @event = new { tabs = Array.Empty<object>() } }); return; }
         tell(new
         {
             web = s.Name,
             @event = new
             {
-                tabs = s.Tabs.Select(t => new { id = t.Id, title = t.Core.DocumentTitle, on = t == now, sound = t.Core.IsDocumentPlayingAudio }),
-                url = now.Core.Source == "about:blank" ? "" : now.Core.Source, title = now.Core.DocumentTitle, loading = now.Loading, back = now.Core.CanGoBack, forward = now.Core.CanGoForward, full = now.Core.ContainsFullScreenElement,
+                tabs = s.Tabs.Select(t => new { id = t.Id, title = t.Core?.DocumentTitle ?? t.Name, on = t == now, sound = t.Core?.IsDocumentPlayingAudio ?? false }),
+                url = core.Source == "about:blank" ? "" : core.Source, title = core.DocumentTitle, loading = now.Loading, back = core.CanGoBack, forward = core.CanGoForward, full = core.ContainsFullScreenElement,
             },
         });
     }
 
-    void Shut(Screen s, Tab tab)
+    async void Shut(Screen s, Tab tab)
     {
         var i = s.Tabs.IndexOf(tab);
         if (i < 0) return;
@@ -159,6 +196,7 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
         window.Controls.Remove(tab.View);
         tab.View.Dispose();
         if (s.Now == tab) s.Now = s.Tabs.ElementAtOrDefault(Math.Max(0, i - 1));
+        if (!closing && s.Now is { } next) await WakeAsync(s, next);
         Arrange(s);
         Say(s);
     }
@@ -166,7 +204,10 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
     void Close(Screen s)
     {
         s.Mode = "hidden"; s.Watched = s.Filled = false;
+        var was = closing;
+        closing = true; // the list of the open tabs stays in the file
         foreach (var t in s.Tabs.ToArray()) Shut(s, t);
+        closing = was;
     }
 
     // ---------- the television ----------
@@ -202,7 +243,8 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
 
     async Task RunAsync(Tab tab, string script)
     {
-        try { var said = await tab.Core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression = script, userGesture = true, awaitPromise = true })); if (test && said.Contains("exception")) tell(new { web = "note", said }); }
+        if (tab.Core is not { } core) return;
+        try { var said = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression = script, userGesture = true, awaitPromise = true })); if (test && said.Contains("exception")) tell(new { web = "note", said }); }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ObjectDisposedException) { } // the page is gone already
     }
 
@@ -213,23 +255,24 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
         s.Watched = yes;
         if (s.Now is not { } tab) return;
         if (yes) await StartPicturesAsync(s, tab);
-        else await tab.Core.CallDevToolsProtocolMethodAsync("Page.stopScreencast", "{}");
+        else if (tab.Core is { } core) await core.CallDevToolsProtocolMethodAsync("Page.stopScreencast", "{}");
     }
 
     async Task StartPicturesAsync(Screen s, Tab tab)
     {
+        if (tab.Core is not { } core) return;
         if (!tab.Pictures)
         {
             tab.Pictures = true;
-            tab.Core.GetDevToolsProtocolEventReceiver("Page.screencastFrame").DevToolsProtocolEventReceived += async (_, e) =>
+            core.GetDevToolsProtocolEventReceiver("Page.screencastFrame").DevToolsProtocolEventReceived += async (_, e) =>
             {
                 using var frame = JsonDocument.Parse(e.ParameterObjectAsJson);
                 if (s.Watched && s.Now == tab) tell(new { web = s.Name, frame = frame.RootElement.GetProperty("data").GetString() });
                 await Task.Delay(50); // about 15 pictures in a second are enough for the wall
-                if (!tab.View.IsDisposed) await tab.Core.CallDevToolsProtocolMethodAsync("Page.screencastFrameAck", $$"""{"sessionId":{{frame.RootElement.GetProperty("sessionId").GetInt32()}}}""");
+                if (!tab.View.IsDisposed) await core.CallDevToolsProtocolMethodAsync("Page.screencastFrameAck", $$"""{"sessionId":{{frame.RootElement.GetProperty("sessionId").GetInt32()}}}""");
             };
         }
-        await tab.Core.CallDevToolsProtocolMethodAsync("Page.startScreencast", """{"format":"jpeg","quality":70,"maxWidth":960,"maxHeight":540}""");
+        await core.CallDevToolsProtocolMethodAsync("Page.startScreencast", """{"format":"jpeg","quality":70,"maxWidth":960,"maxHeight":540}""");
     }
 
     // ---------- history ----------
@@ -237,11 +280,12 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
     async Task RememberAsync(Tab tab)
     {
         Write(tab); // you left the page before this one very fast
-        var address = tab.Core.Source;
+        if (tab.Core is not { } core) return;
+        var address = core.Source;
         if (!address.StartsWith("http")) return;
         (tab.Address, tab.Title) = (address, "");
         await Task.Delay(1500); // the title comes a little later
-        if (tab.Address == address && !tab.View.IsDisposed) { tab.Title = tab.Core.DocumentTitle; Write(tab); }
+        if (tab.Address == address && !tab.View.IsDisposed) { tab.Title = core.DocumentTitle; Write(tab); }
     }
 
     void Write(Tab tab)
@@ -274,20 +318,60 @@ sealed class Web(Form window, string folder, bool test, Action<object> tell) : I
     async Task ForgetAsync(bool all)
     {
         if (File.Exists(historyFile)) File.Delete(historyFile);
-        if (screens.Values.SelectMany(s => s.Tabs).FirstOrDefault() is not { } tab) return;
-        if (all) await tab.Core.Profile.ClearBrowsingDataAsync();
-        else await tab.Core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+        if (screens.Values.SelectMany(s => s.Tabs).FirstOrDefault(t => t.Core is not null)?.Core is not { } core) return;
+        if (all) await core.Profile.ClearBrowsingDataAsync();
+        else await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+    }
+
+    // ---------- the next day ----------
+    /// <summary>
+    /// Google, GitHub and most other sites keep you signed in for weeks, and that stays in the folder of this browser.
+    /// Some sites forget you when a browser closes. You asked to stay signed in, so these cookies live 30 days here.
+    /// They stay inside the profile, where the browser locks them with your Windows account. We never look at their values.
+    /// </summary>
+    async Task KeepSignInsAsync()
+    {
+        keeping.Stop();
+        if (screens.Values.SelectMany(s => s.Tabs).FirstOrDefault(t => t.Core is not null)?.Core is not { } core) return;
+        try
+        {
+            foreach (var cookie in await core.CookieManager.GetCookiesAsync(null))
+                if (cookie.IsSession) { cookie.Expires = DateTime.Now.AddDays(30); core.CookieManager.AddOrUpdateCookie(cookie); }
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException) { } // the page is gone already
+    }
+
+    /// <summary>The window waits for this before it closes, but not long.</summary>
+    public async Task LeaveAsync()
+    {
+        if (screens.Values.All(s => s.Tabs.Count == 0)) return;
+        await Task.WhenAny(KeepSignInsAsync(), Task.Delay(2000));
+    }
+
+    record Saved(string Url, string Title, bool On);
+
+    void WriteTabs(Screen s)
+    {
+        Saved[] list = [.. s.Tabs.Select(t => new Saved(t.Later ?? t.Core?.Source ?? "", t.Core?.DocumentTitle ?? t.Name ?? "", t == s.Now)).Where(t => t.Url.StartsWith("http"))];
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(tabsFile, JsonSerializer.Serialize(list));
+    }
+
+    Saved[] ReadTabs()
+    {
+        try { return File.Exists(tabsFile) ? [.. (JsonSerializer.Deserialize<Saved[]>(File.ReadAllText(tabsFile)) ?? []).Where(t => t.Url?.StartsWith("http") == true).Take(MostTabs)] : []; }
+        catch (Exception e) when (e is JsonException or IOException) { return []; }
     }
 
     /// <summary>Only for tests: what is on the screen of the browser.</summary>
     public async Task PictureAsync(string on, Stream file)
     {
-        if (screens.TryGetValue(on, out var s) && s.Now is { } tab) await tab.Core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
+        if (screens.TryGetValue(on, out var s) && s.Now is { } tab && tab.Core is { } core) await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
     }
 
     public void Focus(string on) => screens[on].Now?.View.Focus();
 
-    public CoreWebView2 PageOf(string on) => screens[on].Now!.Core;
+    public CoreWebView2 PageOf(string on) => screens[on].Now!.Core!;
 
-    public void Dispose() { foreach (var s in screens.Values) Close(s); }
+    public void Dispose() { closing = true; keeping.Dispose(); foreach (var s in screens.Values) Close(s); }
 }
