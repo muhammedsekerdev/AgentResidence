@@ -10,7 +10,7 @@ import { Residence } from './residence.js';
 import { Shown } from './things.js';
 import { LIFT, openPlaces, showLevel, showList, START } from './plaza.js';
 import { pagesFor } from './pretend.js';
-import { HIT, NEAR, struck, swing } from './slap.js';
+import { anyPlace, HIT, spotOn, swing } from './slap.js';
 import { play } from './sounds.js';
 import { Voice } from './voice.js';
 import { CHAIR } from './you.js';
@@ -176,8 +176,8 @@ export class Online {
   facing() { const { you } = this.game; let best = null, near = 2.4; for (const g of this.people.values()) { if (!g.person.group.visible) continue; const { x, z } = g.person.group.position, dx = x - you.eye.x, dz = z - you.eye.z, d = Math.hypot(dx, dz); if (d < near && (-Math.sin(you.turn) * dx - Math.cos(you.turn) * dz) / d > .8) { best = g; near = d } } return best }
   slap() { const g = this.facing(); if (!g) return false; if (!this.settings.jokes) this.say(T('Önce "Şakalara açığım" seçeneğini aç (P).')); else if (!g.card.jokes) this.say(T('{0} şakalara açık değil.', g.card.name)); else { this.step(9); this.send('slap', { id: g.card.id }) } return true }
   slapped(from, to) {
-    const { crew, you } = this.game, { slaps } = crew, a = this.people.get(from), b = this.people.get(to), hit = () => { if (b) { struck(b.person); slaps.clap(slaps.cheek(b.person), slaps.loud(b.person.group.position)) } else if (to === this.me) slaps.hurt() }; if (from === this.me && b) return slaps.arm(hit, b.person.group.position, b.person.bones.head.getWorldPosition(new THREE.Vector3()).y);
-    if (a) { swing(a.person); play('swing', slaps.loud(a.person.group.position)); let t = 0; slaps.going.push({ tick: dt => (t += dt) > HIT && (hit(), true) }) } this.gotSlap = (this.gotSlap ?? 0) + 1;
+    const { crew, you } = this.game, { slaps } = crew, a = this.people.get(from), b = this.people.get(to), place = anyPlace(), hit = () => { if (b) slaps.land(b.person, from === this.me ? you.person : a?.person, place); else if (to === this.me) slaps.hurt() }; if (from === this.me && b) return slaps.arm(hit, b.person, place);
+    if (a) { swing(a.person, 0, b && (() => spotOn(b.person, place, a.person))); play('swing', slaps.loud(a.person.group.position)); let t = 0; slaps.going.push({ tick: dt => (t += dt) > HIT && (hit(), true) }) } this.gotSlap = (this.gotSlap ?? 0) + 1;
   }
 
   // ---------- every frame ----------

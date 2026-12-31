@@ -1,6 +1,8 @@
 // Development only: the tests of the slap, of your own things, and of the online building.
 import { heard } from './sounds.js';
-import { BREAK } from './slap.js';
+import * as THREE from 'three';
+import { palmOf } from './reach.js';
+import { anyPlace, BREAK } from './slap.js';
 
 /** A copy of a real team file opens as it is: put it as team.json into the --shot folder, then check=same&saved&agents with the pretend claude. It writes no names, only numbers. */
 export async function same({ game, say, run, nap }) {
@@ -14,12 +16,19 @@ export const snapper = (game, run) => async name => { document.body.classList.ad
 
 export async function slap({ game, say, run, nap, press }) { const shoot = snapper(game, run);
   const { crew, you, team, ask } = game, { staff, slaps } = crew, sit = p => p.state === 'seat', wait = (test, seconds = 60) => { run(seconds, () => !test(), 1 / 30); return test() }, office = team.projects[0], [one, two] = staff.people.filter(p => p.record.role === 'worker' && p.record.project === office.id);
+  const onScreen = () => { const v = palmOf(you.person, 'R').project(game.camera); return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1 };
   // you slap
   const pic = ask.has('pic'), stand = p => { const r = p.group.rotation.y, side = 1.0; you.put(p.group.position.x + Math.cos(r) * side, p.group.position.z - Math.sin(r) * side, 0); you.turn = Math.atan2(you.at.x - p.group.position.x, you.at.z - p.group.position.z); you.pitch = -.28; run(.3) };
   you.getUp(); stand(one); say(crew.facing() === one, 'you stand in front of a worker'); press('KeyQ'); let arm = 0; run(.2, () => { arm += you.person.group.visible ? 1 : 0 }); say(arm > 5, 'Q swings your own arm, and you see it');
-  if (pic) for (const [i, t] of [.16, .12, .06, .1, .2, .6].entries()) { await shoot('yours' + i); run(t) } else run(1.2); say(slaps.count === 1 && !!one.act, 'the worker feels it'); say(heard.slap === 1, 'and you hear it'); run(13); say(!one.act && !you.arm && sit(one), 'after some seconds everything is normal again'); say(!slaps.resting(one.record), 'the one who was slapped has no break');
+  if (pic) for (const [i, t] of [.16, .12, .06, .1, .2, .6].entries()) { await shoot('yours' + i); run(t) } else run(1.2); say(slaps.count === 1 && !!one.act, 'the worker feels it'); say(heard.slap === 1, 'and you hear it'); run(13); say(!one.act && !you.arm && sit(one), 'after some seconds everything is normal again');
+  for (const place of ['neck', 'cheek']) for (const side of [-1, 1]) { // from both sides the hand has to land on the skin, and you see your arm
+    const x = one.group.position.x, z = one.group.position.z, r = one.group.rotation.y; you.put(x + Math.cos(r) * side, z - Math.sin(r) * side, 0); you.turn = Math.atan2(you.at.x - x, you.at.z - z); you.pitch = -.28; run(.4); slaps.next = place; slaps.wait = 0; const n = slaps.count; press('KeyQ'); let seen = 0; run(1.2, t => { if (t > .1 && t < .47 && onScreen()) seen++ }); const { last } = slaps; say(slaps.count === n + 1 && last.place === place && last.miss < .03, `your hand lands on the ${place}, ${(last.miss * 100).toFixed(1)} cm from the place`); say(seen > 15, `and you see it on the way (${seen} of 22 pictures)`);
+    if (place === 'neck') { say(!!one.red && one.face !== null, 'a red hand is on the neck'); run(.5); const head = one.bones.head.getWorldPosition(new THREE.Vector3()), hand = palmOf(one, 'L'); say(hand.distanceTo(one.bones.neck.getWorldPosition(new THREE.Vector3())) < .16, `and the own hand goes there (${(hand.distanceTo(one.bones.neck.getWorldPosition(new THREE.Vector3())) * 100).toFixed(0)} cm from the neck, head at ${head.y.toFixed(2)} m)`) } else say(!one.red, 'nothing is on the neck'); run(13) } slaps.next = null;
+  { let neck = 0; for (let i = 0; i < 4000; i++) if (anyPlace() === 'neck') neck++; say(neck > 3000 && neck < 3400, `the neck gets ${(neck / 40).toFixed(0)}% of all slaps`) }
+  if (pic) for (const place of ['neck', 'cheek']) { stand(one); slaps.next = place; slaps.wait = 0; press('KeyQ'); for (const [i, t] of [.2, .13, .08, .06, .1, .25].entries()) { run(t); await shoot(`first-${place}${i}`) } run(3); if (place === 'neck') { const { x, z } = one.group.position, r = one.group.rotation.y; you.put(x - Math.sin(r - .5) * .9, z - Math.cos(r - .5) * .9, 0); you.turn = Math.atan2(you.at.x - x, you.at.z - z); you.pitch = -.45; run(1); await shoot('mark') } run(13); slaps.next = null }
+  say(!slaps.resting(one.record), 'the one who was slapped has no break');
   // a worker with work slaps, and goes on
-  one.busy = true; say(slaps.send(one, two), 'a worker goes to slap a colleague'); wait(() => slaps.count === 2); say(slaps.count === 2 && !!two.act, 'the slap lands'); wait(() => sit(one)); say(sit(one) && one.pose === 'type' && !slaps.resting(one.record), 'with work, the worker goes back and works on');
+  one.busy = true; const first = slaps.count; say(slaps.send(one, two), 'a worker goes to slap a colleague'); wait(() => slaps.count > first); say(slaps.count === first + 1 && !!two.act, `the slap lands (${slaps.last.place}, ${(slaps.last.miss * 100).toFixed(1)} cm)`); say(slaps.last.miss < .05, 'on the right place'); wait(() => sit(one)); say(sit(one) && one.pose === 'type' && !slaps.resting(one.record), 'with work, the worker goes back and works on');
   // without work: one minute of break
   if (pic) { const { x, z } = two.group.position; you.put(x + .9, z + 1.5, 0); you.turn = Math.atan2(you.at.x - x, you.at.z - z); you.pitch = -.12 }
   one.busy = false; slaps.send(one, two); if (pic) { wait(() => one.act); for (let i = 0; i < 9; i++) { await shoot('agent' + i); run([.3, .1, .06, .06, .08, .12, .2, .5, .6][i], null, 1 / 60) } } wait(() => slaps.resting(one.record)); say(slaps.resting(one.record) && Math.abs(slaps.left(one.record) - BREAK) < 2, 'without work, a break of one minute starts');

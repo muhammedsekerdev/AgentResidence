@@ -346,6 +346,10 @@ function dress(body, look) {
     [[.031, .058, .0064], [.0125, .068, .0068], [-.006, .064, .0065], [-.0235, .05, .0057]].forEach(([z, l, r]) => tube([[x, .805, .006 + z * .86], [x - s * .003, .796 - l * .42, .006 + z], [x - s * .012, .798 - l * .8, .006 + z * 1.02], [x - s * .024, .8 - l, .006 + z]], r * q)); tube([[x - s * .004, .848, .03], [x - s * .013, .826, .05], [x - s * .017, .8, .058], [x - s * .019, .783, .058]], .0072 * q) }
 }
 
+/** The triangles of the arms and the hands. */
+const ARMS = new Set(['L', 'R'].flatMap(s => ['arm', 'elbow', 'hand'].map(b => ID[b + s])));
+function armsOf(g) { const I = g.index.array, list = [], si = g.attributes.skinIndex, sw = g.attributes.skinWeight, on = i => { let w = 0; for (let q = 0; q < 4; q++) if (ARMS.has(si.getComponent(i, q))) w += sw.getComponent(i, q); return w > .5 }, all = Uint8Array.from({ length: si.count }, (_, i) => on(i)); for (let i = 0; i < I.length; i += 3) if (all[I[i]] && all[I[i + 1]] && all[I[i + 2]]) list.push(I[i], I[i + 1], I[i + 2]); const e = new THREE.BufferGeometry(); for (const [name, a] of Object.entries(g.attributes)) e.setAttribute(name, a); e.setIndex(list); return e }
+
 let shadowLook;
 export function makePerson(look) {
   const body = new Body(), group = new THREE.Group(), bones = BONES.map(([name]) => { const b = new THREE.Bone(); b.name = name; return b }), B = Object.fromEntries(bones.map(b => [b.name, b]));
@@ -356,12 +360,15 @@ export function makePerson(look) {
   if (look.fine) body.stick('plainFace', headShape(look, true), 'head', '#ffffff'); // the dark line needs fewer triangles
   // three draws for one person: body, face and the dark line around them
   const { face: faces, line: lines = [], edge = [], plainFace = faces, ...rest } = body.bins, thicker = (g, w) => { const e = g.clone(), p = e.attributes.position, n = e.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * w, p.getY(i) + n.getY(i) * w, p.getZ(i) + n.getZ(i) * w); return e };
-  skinned(mergeGeometries(Object.values(rest).flat()), human(light)); skinned(mergeGeometries(faces), human(light, face.map));
+  const main = skinned(mergeGeometries(Object.values(rest).flat()), human(light)), front = skinned(mergeGeometries(faces), human(light, face.map));
   const skinTone = g => { const e = g.clone(), c = new THREE.Color(look.skin), a = e.attributes.color; for (let i = 0; i < a.count; i++) a.setXYZ(i, c.r, c.g * .8, c.b * .75); return e };
   const outline = skinned(mergeGeometries([...['skin', 'cloth', 'hair'].flatMap(kind => rest[kind].map(g => thicker(kind === 'skin' ? skinTone(g) : g, kind === 'hair' ? .0009 : .0013))), ...lines.map(g => thicker(g, .0013)), ...edge, ...plainFace.map(g => thicker(skinTone(g), .0013))]), lineColored());
   const under = new THREE.Mesh(new THREE.PlaneGeometry(.78, .62), shadowLook ??= footShadow()); under.rotation.x = -PI / 2; under.position.y = .024; under.renderOrder = 9; group.add(under);
   const size = look.size ?? 1; group.scale.setScalar(size); B.head.scale.setScalar(headScale * (1 + (1 / size - 1) * .45)); const person = { size, dispose() { group.removeFromParent(); group.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o !== under) o.material.dispose() } }); face.map.dispose(); skeleton.dispose() }, group, light, under, outline, bones: B, face, look, mood: { smile: .3, worry: 0, brow: 0, ...look.mood }, pose: 'stand', time: random(0, 9), talking: false, now: {}, gaze: [0, 0], blink: 2 };
-  person.update = (dt, eye) => animate(person, dt, eye); return person;
+  person.update = (dt, eye) => animate(person, dt, eye);
+  /** For your own eyes only the arms are drawn: the same arms with the same bones, without the body. */
+  let arms; person.only = on => { arms ??= [main, outline].map(m => skinned(armsOf(m.geometry), m.material)); for (const m of [main, front, outline, under]) m.visible = !on; for (const m of arms) m.visible = on };
+  return person;
 }
 
 // ---------- movement: every pose is a list of joint angles, and the body moves softly to it ----------
@@ -369,7 +376,8 @@ function target(p) {
   const t = p.time, s = Math.sin, a = { y: 0, z: 0, hipsX: 0, hipsY: 0, spineX: .03, chestX: .02 + s(t * 1.7) * .012, chestY: 0, headX: 0, headY: 0, headZ: 0, legLX: 0, legRX: 0, legLZ: .015, legRZ: -.015, kneeL: .02, kneeR: .02, footL: 0, footR: 0, armLX: .04 + s(t * 1.7) * .01, armRX: .04 + s(t * 1.7 + .4) * .01, armLZ: .075, armRZ: -.075, armLY: 0, armRY: 0, elbowL: -.16, elbowR: -.16, handL: 0, handR: 0 };
   if (p.pose === 'walk' || p.pose === 'run') {
     const run = p.pose === 'run', f = p.step, w = run ? .92 : .5, L = s(f), R = -L; Object.assign(a, { legLX: -L * w - (run ? .18 : .04), legRX: -R * w - (run ? .18 : .04), kneeL: (run ? .5 : .14) + Math.max(0, s(f - 1.25 + PI)) * (run ? 1.35 : .85), kneeR: (run ? .5 : .14) + Math.max(0, s(f - 1.25)) * (run ? 1.35 : .85), footL: L * .22, footR: R * .22, armLX: L * (run ? .85 : .42), armRX: R * (run ? .85 : .42), elbowL: run ? -1.6 : -.32 - Math.max(0, -L) * .25, elbowR: run ? -1.6 : -.32 - Math.max(0, L) * .25, armLZ: run ? .14 : .09, armRZ: run ? -.14 : -.09, chestY: L * (run ? .2 : .1), hipsY: -L * (run ? .14 : .08), spineX: run ? .2 : .05, headX: run ? -.12 : -.02, y: (run ? Math.abs(s(f)) * .05 - .035 : Math.abs(Math.cos(f)) * .022 - .02) });
-  } else if (p.pose === 'crouch') {
+  } else if (p.pose === 'fly') Object.assign(a, { armLX: -3.02 + s(t * 1.3) * .03, armRX: -3.02 + s(t * 1.3 + 1.1) * .03, armLZ: .02, armRZ: -.02, armLY: .1, armRY: -.1, elbowL: -.1 - s(t * 1.1) * .03, elbowR: -.1 - s(t * 1.1 + 2) * .03, handL: .12, handR: .12, headX: -.5, footL: .7, footR: .7 });
+  else if (p.pose === 'crouch') {
     const L = s(p.step ?? 0) * .22; Object.assign(a, { legLX: -1.05 - L, legRX: -1.05 + L, kneeL: 2.1, kneeR: 2.1, footL: -1.05, footR: -1.05, spineX: .3, chestX: .16, headX: -.34, armLX: -.45, armRX: -.45, armLZ: .12, armRZ: -.12, elbowL: -.95, elbowR: -.95, y: -.41, z: -.03 });
   } else if (p.pose === 'sit' || p.pose === 'type') {
     const type = p.pose === 'type', tap = type ? s(t * 17) * .035 : 0, tap2 = type ? s(t * 13 + 1) * .035 : 0; Object.assign(a, { y: .505 / p.size - .93, z: -.02, legLX: -1.5, legRX: -1.5, legLZ: .07, legRZ: -.07, kneeL: 1.48, kneeR: 1.44, spineX: type ? .1 : -.06, headX: type ? .1 : .02, armLX: type ? -.74 : -.7, armRX: type ? -.74 : -.7, elbowL: type ? -1.08 + tap : -.95, elbowR: type ? -1.08 + tap2 : -.95, armLZ: .1, armRZ: -.1, armLY: type ? -.24 : -.36, armRY: type ? .24 : .36, handL: type ? .24 : .3, handR: type ? .24 : .3, headY: type ? s(t * .45) * .14 : 0 });
@@ -385,7 +393,8 @@ function animate(p, dt, eye) {
   n.turn = (n.turn ?? 0) + (turn - (n.turn ?? 0)) * (1 - Math.exp(-dt * 5)); n.nod = (n.nod ?? 0) + (nod - (n.nod ?? 0)) * (1 - Math.exp(-dt * 5));
   const q = p.act?.(dt, n, p) ?? n; // a slap lies over the normal movement, see slap.js
   B.hips.position.y = .93 + q.y; B.hips.position.z = q.z; B.hips.position.x = q.x ?? 0; B.hips.rotation.set(q.hipsX, q.hipsY, 0); B.spine.rotation.set(q.spineX, q.chestY * .5, 0); B.chest.rotation.set(q.chestX, q.chestY * .5 + q.turn * .12, 0); B.neck.rotation.set(q.headX * .4 + q.nod * .4, q.turn * .35 + q.headY * .4, 0); B.head.rotation.set(q.headX * .6 + q.nod * .6 - q.spineX * .5, q.turn * .53 + q.headY * .6, q.headZ);
-  for (const s of ['L', 'R']) { B['leg' + s].rotation.set(q[`leg${s}X`], 0, q[`leg${s}Z`]); B['knee' + s].rotation.x = q['knee' + s]; B['foot' + s].rotation.x = q['foot' + s]; B['arm' + s].rotation.set(q[`arm${s}X`], q[`arm${s}Y`], q[`arm${s}Z`], 'YXZ'); B['elbow' + s].rotation.x = q['elbow' + s]; B['hand' + s].rotation.x = q['hand' + s] }
+  for (const s of ['L', 'R']) { B['leg' + s].rotation.set(q[`leg${s}X`], 0, q[`leg${s}Z`]); B['knee' + s].rotation.x = q['knee' + s]; B['foot' + s].rotation.x = q['foot' + s]; B['arm' + s].rotation.set(q[`arm${s}X`], q[`arm${s}Y`], q[`arm${s}Z`], 'YXZ'); B['elbow' + s].rotation.set(q['elbow' + s], 0, 0); B['hand' + s].rotation.set(q['hand' + s], 0, 0) }
+  p.redTick?.(dt); p.after?.(dt); // a hand that has to be at an exact place, see reach.js
   p.blink -= dt; if (p.blink < -.16) p.blink = random(1.8, 5); const open = p.blink < 0 ? Math.abs(p.blink + .08) / .08 : 1, m = p.mood, speak = p.talking ? Math.max(0, .45 + .55 * Math.sin(p.time * 15) * Math.sin(p.time * 6.3)) : 0;
   p.face.set({ open: open * (q.eyes ?? m.eyes ?? 1), smile: q.smile ?? m.smile, worry: q.worry ?? m.worry, brow: q.brow ?? m.brow, talk: Math.max(speak, q.shout ?? 0), mark: q.mark ?? 0, gaze: [Math.round(gx * 5) / 5, Math.round(gy * 5) / 5] });
 }

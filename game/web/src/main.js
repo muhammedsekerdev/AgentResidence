@@ -78,7 +78,7 @@ function count(ms) { meter.n++; if (meter.last) meter.slow = Math.max(meter.slow
 if (ask.has('unlimited')) { rateBox.hidden = false; document.querySelector('[data-do^=limit]').setAttribute('aria-pressed', true) }
 
 let last = 0, turn = 0;
-function draw() { const above = state.view === 'above'; const room = game.here.boss; mirror.mesh.visible = !!room; camera.updateMatrixWorld(); if (room?.world.visible && !above) mirror.draw(renderer, scene, camera, on => { if (!you.person) return; you.person.group.visible = on || !!you.arm; const old = floor.boss.chair.visible; if (on) { game.chairWas = old; floor.boss.chair.visible = true } else floor.boss.chair.visible = game.chairWas }); picture.draw() }
+function draw() { const above = state.view === 'above'; const room = game.here.boss; mirror.mesh.visible = !!room; camera.updateMatrixWorld(); if (room?.world.visible && !above) mirror.draw(renderer, scene, camera, on => { if (!you.person) return; you.person.group.visible = on || you.armed; you.person.only(!on && you.armed); const old = floor.boss.chair.visible; if (on) { game.chairWas = old; floor.boss.chair.visible = true } else floor.boss.chair.visible = game.chairWas }); picture.draw() }
 function frame(ms) {
   if ((!document.hasFocus() || gadgets.open) && !testing && ms / 1000 - last < 1 / 31) return; // half asleep while you use another program
   const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - last)); last = t; const ease = 1 - Math.exp(-dt * 3.2), { view } = state;
@@ -86,7 +86,7 @@ function frame(ms) {
   you.findScreen(); if (you.zoom) you.lookClose(dt); else if (you.walking) { you.step(dt); camera.position.copy(you.eye); camera.rotation.set(you.pitch, you.turn, 0, 'YXZ') } else { camera.position.copy(now.eye); if (view === 'desk' && !ask.has('shot')) { camera.position.x += Math.sin(t * .5) * .008; camera.position.y += Math.sin(t * .9) * .004 } camera.up.set(0, 1, 0); camera.lookAt(now.at) }
   crew.slaps.shake(camera, dt); camera.updateMatrixWorld(); const { here } = game; if (here === floor) { floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump) } else { floor.hide(); here.show(camera); here.roof(true); useGround(floor.ground); crew.update(dt, game.jump); useGround(here.ground) } online.update(dt); decor.update(dt); gadgets.update(dt); tea.update(dt);
   const works = here.rooms.filter(r => r.seen).flatMap(r => Object.values(r.works)); for (const w of works) w.debt = (w.debt ?? 0) + dt; const w = works[turn++ % (works.length || 1)]; if (w) { w.tick(Math.min(2, w.debt)); w.debt = 0 } // one screen for each frame
-  if (you.person) { you.person.group.visible = !!you.arm; you.person.bones.neck.scale.setScalar(you.arm && !mirror.on ? .001 : 1) } if (mirror.on || you.arm) you.showBody(dt, here.at(you.at.x, you.at.z)); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = !!here.boss?.seen && mirror.seen(camera); count(ms);
+  if (you.person) { you.person.group.visible = you.armed; you.person.only(you.armed) } if (mirror.on || you.armed) you.showBody(dt, here.at(you.at.x, you.at.z)); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = !!here.boss?.seen && mirror.seen(camera); count(ms);
 }
 Object.assign(game, { frame, draw, viewOf, resize });
 const mark = () => { for (const b of document.querySelectorAll('[data-do]')) { const [what, value] = b.dataset.do.split(':'); if (what in state) b.setAttribute('aria-pressed', state[what] === value) } };
