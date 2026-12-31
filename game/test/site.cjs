@@ -5,6 +5,7 @@ const pages = {
   '/two': page('Page two', '<h1>Page two</h1><p>Another made-up page.</p>'),
   '/in': page('Signing in', '<h1>Signed in</h1>'),
   '/pop': page('Page three', '<h1>Page three</h1><script>open("/two")</script>'),
+  '/form': page('Form', '<h1>Form</h1><textarea rows="3" cols="40"></textarea><div style="height:3000px"></div>'),
   '/video': page('Video', `<button style="position:absolute;left:1000px;top:20px;width:200px;height:80px" onclick="document.title = 'Clicked'; document.querySelector('video').requestFullscreen().catch(e => { document.title = 'Refused: ' + [e.message, document.visibilityState, document.hasFocus(), screenX, screen.width].join() })">Full</button><h1>Video</h1><video width="800" height="450" muted autoplay></video><script>
     const c = Object.assign(document.createElement('canvas'), { width: 800, height: 450 }), p = c.getContext('2d'), v = document.querySelector('video');
     setInterval(() => { const t = performance.now() / 1000; p.fillStyle = 'hsl(' + t * 40 % 360 + ' 60% 45%)'; p.fillRect(0, 0, 800, 450); p.fillStyle = '#fff'; p.font = '90px sans-serif'; p.fillText(t.toFixed(1), 300 + Math.sin(t) * 200, 250) }, 33); v.srcObject = c.captureStream(30); v.play()</script>`),
