@@ -55,6 +55,9 @@ function headShape(look, simple) {
   if (fine) { g.computeVertexNormals(); const real = g.attributes.normal; for (let i = 0; i < real.count; i++) for (let q = 0; q < 3; q++) N[i * 3 + q] = mixN(N[i * 3 + q], real.array[i * 3 + q], .22) } g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return g;
 }
 
+/** What a slap leaves on the left cheek: a palm and four fingers. */
+function redHand(p, soft, X, Y, strong) { if (!(strong > .04)) return; const red = a => `rgba(214,58,48,${(a * strong).toFixed(3)})`; soft(X(.057), Y(-.42), 135, red(.5), 1.1, .95); soft(X(.066), Y(-.5), 62, red(.75), 1, 1.1); p.lineCap = 'round'; p.strokeStyle = red(.62); p.lineWidth = 21; for (let i = 0; i < 4; i++) { p.beginPath(); p.moveTo(X(.06), Y(-.45 + i * .035)); p.lineTo(X(.03 + Math.abs(i - 1.4) * .004), Y(-.36 + i * .075)); p.stroke() } }
+
 /** The face: 1024 px are 20 cm wide and 24.8 cm high. `mood` changes brows, eyes and mouth. */
 export function makeFace(look) {
   if (look.fine && !look.man) return fineFace(look);
@@ -86,13 +89,13 @@ export function makeFace(look) {
       else { p.moveTo(X(-.03), Y(-.635)); p.quadraticCurveTo(X(-.012), Y(-.53), X(0), Y(-.548)); p.quadraticCurveTo(X(.012), Y(-.53), X(.03), Y(-.635)); p.quadraticCurveTo(X(.01), Y(-.592), X(0), Y(-.6)); p.quadraticCurveTo(X(-.01), Y(-.592), X(-.03), Y(-.635)); p.fill() } p.filter = 'none';
       if (full) { p.fillStyle = look.skin; p.beginPath(); p.ellipse(X(0), Y(-.655), 50, 24, 0, 0, 7); p.fill() }
     }
-    eye(-1, f); eye(1, f);
+    redHand(p, soft, X, Y, f.mark); eye(-1, f); eye(1, f);
     const my = Y(-.645), w = (man ? 47 : 43) * own.mouthWide * (1 + f.smile * .2 - f.talk * .12), corner = -f.smile * 15 + f.worry * 9; p.save(); p.translate(X(0), my); soft(0, 34, 40, `rgba(${shade},.36)`, 1.2, .35);
     if (f.talk > .06) { const o = 9 + f.talk * 40; p.beginPath(); p.moveTo(-w * .82, corner); p.quadraticCurveTo(0, 6, w * .82, corner); p.quadraticCurveTo(w * .5, o * 1.12, 0, o * 1.15); p.quadraticCurveTo(-w * .5, o * 1.12, -w * .82, corner); p.fillStyle = '#7a2b34'; p.fill(); p.save(); p.clip(); p.fillStyle = '#fff'; p.fillRect(-w * .6, -10, w * 1.2, 15); p.fillStyle = '#e27f7f'; p.beginPath(); p.ellipse(0, o * 1.15, w * .5, o * .42, 0, 0, 7); p.fill(); p.restore(); p.lineWidth = 3.5; p.strokeStyle = '#6e3034'; p.stroke() }
     else { if (!man) { p.fillStyle = `rgba(${look.lips},.55)`; p.beginPath(); p.moveTo(-w * .7, corner + 1); p.quadraticCurveTo(-w * .2, -10, 0, -5); p.quadraticCurveTo(w * .2, -10, w * .7, corner + 1); p.quadraticCurveTo(0, 28, -w * .7, corner + 1); p.fill() } p.strokeStyle = '#83403c'; p.lineWidth = 4.4; p.beginPath(); p.moveTo(-w, corner); p.quadraticCurveTo(0, 9 + f.smile * 9, w, corner); p.stroke(); p.lineWidth = 6; for (const s of [-1, 1]) { p.beginPath(); p.moveTo(s * w * .96, corner); p.lineTo(s * w, corner); p.stroke() } }
     p.restore(); map.needsUpdate = true;
   }
-  return { map, set(f) { if (own.smile) f = { ...f, smile: clamp(f.smile + own.smile) }; const key = [f.open.toFixed(1), f.smile.toFixed(1), Math.round(f.talk * 4), f.worry.toFixed(1), f.brow.toFixed(1), f.gaze[0].toFixed(1), f.gaze[1].toFixed(1)].join(); const now = performance.now(); if (key !== old && now - since > 55) { old = key; since = now; draw(f) } } };
+  return { map, set(f) { if (own.smile) f = { ...f, smile: clamp(f.smile + own.smile) }; const key = [f.open.toFixed(1), f.smile.toFixed(1), Math.round(f.talk * 4), f.worry.toFixed(1), f.brow.toFixed(1), f.gaze[0].toFixed(1), f.gaze[1].toFixed(1), (f.mark ?? 0).toFixed(1)].join(); const now = performance.now(); if (key !== old && now - since > 55) { old = key; since = now; draw(f) } } };
 }
 
 /** The fine face: the same map as `makeFace`, but painted softly with many thin strokes. */
@@ -160,8 +163,8 @@ function fineFace(look) {
     else { p.strokeStyle = 'rgba(112,48,48,.88)'; p.lineCap = 'round'; p.lineWidth = 3.2; path(-w, corner, -w * .6, line * .75 + corner * .3, -w * .25, line * .8, 0, line * .92, w * .25, line * .8, w * .6, line * .75 + corner * .3, w, corner); p.stroke(); for (const s of [-1, 1]) soft(s * w * .985, corner, 9, 'rgba(98,40,42,.5)') }
     soft(-w * .16, line + talk + body * .52, 26, 'rgba(255,238,232,.6)', 1.1, .26 * full); soft(w * .22, line + talk + body * .5, 16, 'rgba(255,238,232,.4)', 1.1, .3 * full); soft(0, -17 * full, 24, 'rgba(255,240,230,.4)', 1, .24); p.restore();
   }
-  function draw(f) { p.setTransform(1, 0, 0, 1, 0, 0); p.drawImage(still, 0, 0); if (f.smile > .2) for (const s of [-1, 1]) soft(X(s * .046), Y(-.36), 90, `rgba(${look.blush},${.2 * f.smile * F.blush})`, 1.1, .5); for (const s of [-1, 1]) { eye(s, f); brow(s, f) } mouth(f); map.needsUpdate = true }
-  return { map, set(f) { f = { ...f, smile: clamp(f.smile + F.smile * (1 - f.worry)) }; const key = [f.open.toFixed(1), f.smile.toFixed(1), Math.round(f.talk * 5), f.worry.toFixed(1), f.brow.toFixed(1), f.gaze[0].toFixed(1), f.gaze[1].toFixed(1)].join(), now = performance.now(); if (key !== old && now - since > 55) { old = key; since = now; draw(f) } } };
+  function draw(f) { p.setTransform(1, 0, 0, 1, 0, 0); p.drawImage(still, 0, 0); if (f.smile > .2) for (const s of [-1, 1]) soft(X(s * .046), Y(-.36), 90, `rgba(${look.blush},${.2 * f.smile * F.blush})`, 1.1, .5); redHand(p, soft, X, Y, f.mark); for (const s of [-1, 1]) { eye(s, f); brow(s, f) } mouth(f); map.needsUpdate = true }
+  return { map, set(f) { f = { ...f, smile: clamp(f.smile + F.smile * (1 - f.worry)) }; const key = [f.open.toFixed(1), f.smile.toFixed(1), Math.round(f.talk * 5), f.worry.toFixed(1), f.brow.toFixed(1), f.gaze[0].toFixed(1), f.gaze[1].toFixed(1), (f.mark ?? 0).toFixed(1)].join(), now = performance.now(); if (key !== old && now - since > 55) { old = key; since = now; draw(f) } } };
 }
 
 // ---------- hair ----------
@@ -377,8 +380,9 @@ function animate(p, dt, eye) {
   p.time += dt; const goal = target(p), k = 1 - Math.exp(-dt * (p.pose === 'run' || p.pose === 'walk' ? 14 : 7)), n = p.now, B = p.bones; for (const key in goal) n[key] = n[key] === undefined ? goal[key] : n[key] + (goal[key] - n[key]) * k;
   let turn = 0, nod = 0, gx = 0, gy = 0; if (eye) { p.group.worldToLocal(spot.copy(eye)); spot.y -= 1.56 + n.y; const flat = Math.hypot(spot.x, spot.z), yaw = Math.atan2(spot.x, spot.z), pitch = -Math.atan2(spot.y, flat); if (Math.abs(yaw) < 1.5 && flat < 5) { turn = clamp(yaw, -.95, .95) * .72; nod = clamp(pitch, -.4, .4) * .6; gx = clamp((yaw - turn) * 2.4, -1, 1); gy = clamp((pitch - nod) * 3, -1, 1) } } if (!eye) { gx = Math.sin(p.time * .6) * .25; gy = p.pose === 'type' ? .35 : 0 }
   n.turn = (n.turn ?? 0) + (turn - (n.turn ?? 0)) * (1 - Math.exp(-dt * 5)); n.nod = (n.nod ?? 0) + (nod - (n.nod ?? 0)) * (1 - Math.exp(-dt * 5));
-  B.hips.position.y = .93 + n.y; B.hips.position.z = n.z; B.hips.rotation.set(n.hipsX, n.hipsY, 0); B.spine.rotation.set(n.spineX, n.chestY * .5, 0); B.chest.rotation.set(n.chestX, n.chestY * .5 + n.turn * .12, 0); B.neck.rotation.set(n.headX * .4 + n.nod * .4, n.turn * .35 + n.headY * .4, 0); B.head.rotation.set(n.headX * .6 + n.nod * .6 - n.spineX * .5, n.turn * .53 + n.headY * .6, n.headZ);
-  for (const s of ['L', 'R']) { B['leg' + s].rotation.set(n[`leg${s}X`], 0, n[`leg${s}Z`]); B['knee' + s].rotation.x = n['knee' + s]; B['foot' + s].rotation.x = n['foot' + s]; B['arm' + s].rotation.set(n[`arm${s}X`], n[`arm${s}Y`], n[`arm${s}Z`], 'YXZ'); B['elbow' + s].rotation.x = n['elbow' + s]; B['hand' + s].rotation.x = n['hand' + s] }
+  const q = p.act?.(dt, n, p) ?? n; // a slap lies over the normal movement, see slap.js
+  B.hips.position.y = .93 + q.y; B.hips.position.z = q.z; B.hips.position.x = q.x ?? 0; B.hips.rotation.set(q.hipsX, q.hipsY, 0); B.spine.rotation.set(q.spineX, q.chestY * .5, 0); B.chest.rotation.set(q.chestX, q.chestY * .5 + q.turn * .12, 0); B.neck.rotation.set(q.headX * .4 + q.nod * .4, q.turn * .35 + q.headY * .4, 0); B.head.rotation.set(q.headX * .6 + q.nod * .6 - q.spineX * .5, q.turn * .53 + q.headY * .6, q.headZ);
+  for (const s of ['L', 'R']) { B['leg' + s].rotation.set(q[`leg${s}X`], 0, q[`leg${s}Z`]); B['knee' + s].rotation.x = q['knee' + s]; B['foot' + s].rotation.x = q['foot' + s]; B['arm' + s].rotation.set(q[`arm${s}X`], q[`arm${s}Y`], q[`arm${s}Z`], 'YXZ'); B['elbow' + s].rotation.x = q['elbow' + s]; B['hand' + s].rotation.x = q['hand' + s] }
   p.blink -= dt; if (p.blink < -.16) p.blink = random(1.8, 5); const open = p.blink < 0 ? Math.abs(p.blink + .08) / .08 : 1, m = p.mood, speak = p.talking ? Math.max(0, .45 + .55 * Math.sin(p.time * 15) * Math.sin(p.time * 6.3)) : 0;
-  p.face.set({ open: open * (m.eyes ?? 1), smile: m.smile, worry: m.worry, brow: m.brow, talk: speak, gaze: [Math.round(gx * 5) / 5, Math.round(gy * 5) / 5] });
+  p.face.set({ open: open * (q.eyes ?? m.eyes ?? 1), smile: q.smile ?? m.smile, worry: q.worry ?? m.worry, brow: q.brow ?? m.brow, talk: Math.max(speak, q.shout ?? 0), mark: q.mark ?? 0, gaze: [Math.round(gx * 5) / 5, Math.round(gy * 5) / 5] });
 }

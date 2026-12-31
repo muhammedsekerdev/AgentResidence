@@ -1,9 +1,10 @@
+import { more } from './words-more.js';
 // The words of the game. The code is written with the Turkish words, and this list gives the English ones.
 // For one more language, add a list like this one. What a player writes (names, rules, orders) never changes.
 const english = {
   // the bar, the help, the start
   'Masam': 'My desk', 'Yürü': 'Walk', 'Kuşbakışı': 'From above', 'Gündüz': 'Day', 'Akşam': 'Evening', 'Düşük': 'Low', 'Orta': 'Medium', 'Yüksek': 'High', 'Sınırsız': 'No limit', 'Emir ver': 'Give an order', 'Ekip': 'Team', 'Örnek haber': 'Sample news', 'Örnek izin': 'Sample request', 'Kişi': 'Person',
-  'W A S D yürü · Shift hızlan · Boşluk zıpla (basılı tut, hızlan) · Tab fare imleci · E otur ya da kalk · O emir ver · T konuş · 1 / 2 yanıtla': 'W A S D walk · Shift run · Space jump (hold it to get faster) · Tab mouse pointer · E sit or stand up · O give an order · T talk · 1 / 2 answer',
+  'W A S D yürü · Shift hızlan · Boşluk zıpla (basılı tut, hızlan) · Tab fare imleci · E otur ya da kalk · O emir ver · T konuş · Q tokat · 1 / 2 yanıtla': 'W A S D walk · Shift run · Space jump (hold it to get faster) · Tab mouse pointer · E sit or stand up · O give an order · T talk · Q slap · 1 / 2 answer',
   'Rezidans hazırlanıyor… %{0}': 'Preparing the residence… {0}%', '{0} fps · en yavaş kare {1} ms': '{0} fps · slowest frame {1} ms',
   'Sekmeye tıkla': 'Click a tab', 'Tekerlek kaydırır · Ctrl + tekerlek yakınlaştırır': 'The wheel scrolls · Ctrl + wheel zooms', 'Tekerlek yakınlaştırır': 'The wheel zooms', 'F kapatır': 'F closes', 'Hız {0} m/s': 'Speed {0} m/s', 'F · Yakınlaştır': 'F · Look closer', 'Tab ile sekmelere tıkla': 'Tab to click the tabs', 'E · Otur': 'E · Sit down', 'İmleç açık · Tab ile kapat': 'Pointer is on · Tab turns it off',
   // roles
@@ -48,7 +49,7 @@ const english = {
   'Kitap okuyanlar için gezi ve tanışma sitesi.': 'A site for readers of books who like to travel and meet.', 'Kararlarla oynanan çok oyunculu ülke oyunu.': 'A strategy game about countries for many players.', 'Küçük dükkanlar için fatura ve muhasebe raporu.': 'Invoices and accounting reports for small businesses.',
   'Ekran görüntüsü': 'Screenshot', 'Okuduklarını arkadaşlarınla paylaş.': 'Share what you read with your friends.', 'E-posta': 'Email', 'Şifre': 'Password', 'Giriş yap': 'Log in', 'E-posta ya da şifre yanlış.': 'Wrong email or password.', 'yanlış şifrede uyarı çıkar': 'a wrong password shows a warning', 'doğru şifrede ana sayfa açılır': 'the right password opens the home page', 'giris-sayfasi.png': 'login-page.png', 'ordu büyürse altın azalır': 'a bigger army costs gold', 'Fonksiyon nedir?': 'What is a function?', 'Fonksiyon bir tariftir.': 'A function is a recipe.', 'Girdi alır, iş yapar, sonuç verir.': 'It takes input, does work, gives a result.', 'Aynı tarif tekrar tekrar kullanılır.': 'You can use the same recipe again and again.', 'const topla = (a, b) => a + b;': 'const add = (a, b) => a + b;', 'Doğru!': 'Right!', 'Bir daha dene: ok işareti eksik.': 'Try again: the arrow is missing.', 'projeler': 'projects', 'Bütün projeler': 'All projects', '{0} çalışan': 'Workers: {0}',
 };
-const lists = { tr: null, en: english }, ask = new URLSearchParams(globalThis.location?.search ?? ''), testing = ['shot', 'check', 'limits', 'lock', 'bake'].some(key => ask.has(key));
+const lists = { tr: null, en: Object.assign(english, more) }, ask = new URLSearchParams(globalThis.location?.search ?? ''), testing = ['shot', 'check', 'limits', 'lock', 'bake'].some(key => ask.has(key));
 export const languages = { tr: 'Türkçe', en: 'English' };
 /** Your choice, or the language of the computer. The test pictures are Turkish if they do not say something else. */
 export const lang = [ask.get('lang'), testing ? 'tr' : null, globalThis.localStorage?.lang, globalThis.navigator?.language?.slice(0, 2)].find(l => l in lists) ?? 'en';

@@ -45,7 +45,7 @@ export class Staff {
         if (p.state === 'arrive' && p.wait <= 0 && !this.talking) { this.talking = p; p.state = 'talk'; p.pose = p.news.urgent ? 'ask' : 'explain'; p.talking = true; p.speak = 1 + p.news.text.length * .045; this.card(p, p.news) }
         if (p.state === 'talk') { p.speak -= dt; if (p.speak < 0) p.talking = false; if (far > 3.2 && !boss.seated) { p.state = 'come'; p.again = 0; this.talking = null; p.talking = false; this.card(null) } }
         if (p.state === 'thanks' && p.wait <= 0) this.free(p)
-      } else { if (p.listen) watch = eyeOf(p.listen); else if (far < 1.9 || p.near && far < 4.2) watch = boss.eye }
+      } else if (p.state !== 'slap' && p.state !== 'break') { if (p.listen) watch = eyeOf(p.listen); else if (far < 1.9 || p.near && far < 4.2) watch = boss.eye }
       p.group.rotation.y = p.turn; if (seen(p)) p.update(dt, watch); else p.time += dt;
     }
   }

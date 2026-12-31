@@ -52,7 +52,7 @@ export class Link {
   /** from: 'boss' or 'manager'. */
   say(record, text, from = 'boss') { const a = record.agent ??= {}; (a.inbox ??= []).push({ text, from }); this.next(record); this.team.save() }
   next(record) {
-    const a = record.agent; if (!a || a.now || !a.inbox?.length) return; a.now = a.inbox.shift(); a.gave = false; this.sent++; const project = this.projectOf(record);
+    const a = record.agent; if (!a || a.now || !a.inbox?.length || this.crew.slaps.resting(record)) return; /* a break after a slap: the message waits */ a.now = a.inbox.shift(); a.gave = false; this.sent++; const project = this.projectOf(record);
     this.game.tell({ type: 'agent', act: 'say', id: record.id, folder: project?.path ?? '', text: a.now.text, about: this.about(record), name: `${record.answers.name} · ${project?.name ?? 'AgentResidence'}`, session: a.session ?? '', model: this.game.ask.get('model') ?? '', ...(record.role === 'manager' && { team: this.team.workersOf(project).map(w => w.answers.name) }) }); this.mark(record);
   }
   mark(record) { const p = this.person(record), on = this.busy(record); if (p) { p.busy = on; if (p.state === 'seat') p.pose = on ? 'type' : 'sit' } this.team.save(); this.crew.overview() }
