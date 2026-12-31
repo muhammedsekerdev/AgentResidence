@@ -21,7 +21,7 @@
 - **Screens** show the changed lines, the terminal, the pictures and the words of that agent. After the game starts again they are empty until the agent works.
 - **The next day.** The talks go on where they stopped. Work that was cut off starts again only after your yes.
 
-- **The computer on your desk** shows every agent under the name of the project, with a title: the job that you wrote, or the title of the talk from Claude. An orange number says where somebody waits for you. You can talk to them or stop them there. It also has a real browser with tabs, an address line and a history. When somebody comes, the card is next to the page.
+- **The computer on your desk** shows every agent under the name of the project, with a title: the job that you wrote, or the title of the talk from Claude. An orange number says where somebody waits for you. You can talk to them or stop them there. It also has a real browser with tabs, an address line and a history. When somebody comes, the card is next to the page. F8 or "Look around" shows the room from your chair, for example the television: the mouse turns your head, and F8 or a click on the screen brings back the same page, with the word that you did not finish.
 - **The television** in your room opens YouTube or another page. The camera goes near and the picture fills the window. When somebody comes, the video goes on in a small window, and after your answer it is big again. You can also leave it on the wall: it plays there, and it is less loud when you walk away.
 - **The board with the costs** on the wall: today, the last seven days, every agent, and how full your Claude plan is.
 - **The first day.** You describe yourself and the head coordinator, then mark your projects in a list. The app reads this list from the folders of Claude Code on your computer: only the name, the path and one sentence of the README. You can add another folder or write by hand.
@@ -31,7 +31,7 @@
 - **Another coordinator.** "Koordinatör yap" in the team list makes a worker the coordinator. The old coordinator goes on as a worker. Both keep their talk.
 - **Your room** is for the whole residence. The head coordinator works there, and there is a tall mirror.
 - **New people** get ready behind the door of the break room. The sign shows the name. Then they walk to their desk.
-- **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens.
+- **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens. F8 looks around while you sit at the computer.
 - **Kitchen** in the corridor, with a double teapot and thin tea glasses.
 - **Tea.** Take a glass in the kitchen with F. Walk slowly: running and jumping spill it. A left click throws the glass. It breaks, and a person who is hit shouts. Wet places and broken glass go away by themselves.
 - **Talks from Claude Code** can become agents, with their title, their memory and their old messages. The list also shows the talks of the folders inside your project and of the folder around it, see [connection.md](connection.md). New agents are possible too. You can change the look, the clothes and the job of everybody later.

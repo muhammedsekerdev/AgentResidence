@@ -124,6 +124,13 @@ sealed class MainWindow : Form
             : environment.CreateWebResourceResponse(body, 200, "OK", $"Content-Type: {type}\nCache-Control: no-store");
     }
 
+    /// <summary>F8 in a web page. It counts as a key of the game, because only then the game may take the mouse. The page waits for the end of its key event, so this comes after it.</summary>
+    void LookAround() => BeginInvoke(async () =>
+    {
+        try { await view.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"expression\":\"residence.gadgets.toggle()\",\"userGesture\":true}"); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException) { } // the window closes
+    });
+
     /// <summary>The browser part reads the frame limit only when it starts, so it starts again here.</summary>
     async Task ChangeLimitAsync()
     {
@@ -192,7 +199,7 @@ sealed class MainWindow : Form
             return;
         }
         if (message.GetProperty("type").GetString() == "agent") { Agents().Hear(message); return; }
-        if (message.GetProperty("type").GetString() == "web") { await (web ??= new Web(this, Path.Combine(Folder, "Browser"), options.ShotFolder is not null, Send)).HearAsync(message); return; }
+        if (message.GetProperty("type").GetString() == "web") { await (web ??= new Web(this, Path.Combine(Folder, "Browser"), options.ShotFolder is not null, Send, LookAround)).HearAsync(message); return; }
         if (message.GetProperty("type").GetString() == "online") { (online ??= new OnlineLink(Folder, m => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Send(m)); })).Hear(message); return; }
         if (message.GetProperty("type").GetString() == "focus") { if (options.ShotFolder is null) view.Focus(); return; }
         if (message.GetProperty("type").GetString() == "words") { closeQuestion = message.GetProperty("close").GetString() ?? ""; return; }
