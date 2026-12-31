@@ -21,6 +21,7 @@
 - **Screens** show the changed lines, the terminal, the pictures and the words of that agent. After the game starts again they are empty until the agent works.
 - **The next day.** The talks go on where they stopped. Work that was cut off starts again only after your yes.
 
+- **Answer.** Whoever says something to you gets a button "Answer" (Y): on the card, and next to words that are for you. It opens the talk window with what you heard. A request is not decided by this, it is there again after the talk.
 - **The computer on your desk** shows every agent under the name of the project, with a title: the job that you wrote, or the title of the talk from Claude. An orange number says where somebody waits for you. You can talk to them or stop them there. It also has a real browser with tabs, an address line and a history. When somebody comes, the card is next to the page. Escape or "Look around" brings you back to your chair, and a click on the screen opens the same window again: the same page, with the word that you did not finish.
 - **The television** in your room opens YouTube or another page. The camera goes near and the picture fills the window. When somebody comes, the video goes on in a small window, and after your answer it is big again. You can also leave it on the wall: it plays there, and it is less loud when you walk away.
 - **The board with the costs** on the wall: today, the last seven days, every agent, and how full your Claude plan is.
