@@ -16,7 +16,7 @@ export class Room {
   constructor(id, materials, { at, turn = 0, size, seed = 1 }) {
     setSeed(seed); this.id = id; this.materials = materials; this.world = new THREE.Group(); this.roof = new THREE.Group(); this.base = new THREE.Matrix4().makeRotationY(turn).setPosition(...at); this.turn = turn;
     this.box = new THREE.Box3().setFromPoints([this.point(size.x[0], 0, size.z[0]), this.point(size.x[1], HIGH, size.z[1])]); const { min, max } = this.box, eye = min.clone().lerp(max, .5); eye.y = 1.45; this.space = makeSpace({ min, max, eye }); this.probes = probesOf(this.box);
-    this.atlas = new Atlas(); this.k = new Kit(materials, this.atlas, this.base.clone()); this.top = new Kit(materials, this.atlas, this.base.clone()); this.pictures = []; this.solids = []; this.works = {}; this.seats = {}; this.stubs = []; this.light = {};
+    this.atlas = new Atlas(); this.k = new Kit(materials, this.atlas, this.base.clone()); this.top = new Kit(materials, this.atlas, this.base.clone()); this.pictures = []; this.solids = []; this.works = {}; this.seats = {}; this.desksAt = {}; this.stubs = []; this.light = {};
   }
   point(x, y, z) { return new THREE.Vector3(x, y, z).applyMatrix4(this.base) }
   /** Nobody walks through this part of the floor. */
@@ -44,18 +44,30 @@ export class Room {
     k.at([.79, 0, out * .085], 0, () => { for (const x of [.03, 1.42]) k.add('black', round(.05, 2.52, .045, .004), [x, 1.3, 0], FRAME); for (const y of [.06, 2.54]) k.add('black', round(1.42, .06, .045, .004), [.72, y, 0], FRAME); k.add('glass', new THREE.PlaneGeometry(1.36, 2.42), [.72, 1.3, 0]); for (const s of [-1, 1]) k.add('brass', round(.02, .5, .02, .008), [1.3, 1.1, s * .05]) });
   }
   /** A desk with a chair and one big screen. The person sits on the +z side of the desk. */
-  station(name, x, z, turn, { w = 1.6, screens = 2, tidy = 0, cloth, notes } = {}) {
+  station(name, x, z, turn, { w = 1.6, screens = 2, tidy = 0, cloth, notes, tag } = {}) {
     const k = this.k; k.at([x, 0, z], turn, () => {
-      F.desk(k, [0, 0, 0], 0, { w, screens, tidy, work: name }); F.chair(k, [0, 0, .7], PI, cloth ? { cloth } : {}); this.solid(-w / 2, w / 2, -.4, .41); this.solid(-.3, .3, .41, 1);
+      F.desk(k, [0, 0, 0], 0, { w, screens, tidy, work: name }); F.chair(k, [0, 0, .7], PI, cloth ? { cloth } : {}); this.solid(-w / 2, w / 2, -.4, .41); this.solid(-.3, .3, .41, 1); this.desksAt[name] = this.solids.slice(-2);
       if (notes) { k.add('fabric', round(.76, .44, .02, .006), [w / 2 + .015, .47, 0], { turn: [0, PI / 2, 0], color: '#4f8286' }); notes.forEach(([t, c], i) => this.image(sticky(t, c), .215, .215, [w / 2 + .0268, .475 + (i % 2) * .03, .245 - i * .245], PI / 2, [256, 256])) }
+      if (tag) (this.tags ??= new Map()).set(name, k.stack.at(-1).clone().multiply(tag));
       const at = new THREE.Vector3(0, 0, .7).applyMatrix4(k.stack.at(-1)); this.seats[name] = { x: at.x, z: at.z, turn: this.turn + turn + PI };
     });
   }
   lights(list) { for (const [x, z] of list) { this.top.add('black', tube(.05, .03, .045), [x, HIGH - .012, z], FRAME); this.top.add('lampOffice', tube(.036, .006), [x, HIGH - .03, z]) } }
   bars(list) { for (const [x, z, w, d] of list) { this.top.add('black', round(w + .03, .07, d + .03, .01), [x, HIGH - .05, z], FRAME); this.top.add('lampOffice', block(w, .01, d), [x, HIGH - .09, z]) } }
   finish() {
-    const { atlas, k, top, world, roof, space } = this; for (const s of k.screens ?? []) { if (!s.work) continue; const work = this.works[s.work] = new WorkScreen(s.w, s.h); work.mesh.applyMatrix4(s.matrix); world.add(work.mesh) }
+    const { atlas, k, top, world, roof, space } = this; if (this.tags) this.signs(); for (const s of k.screens ?? []) { if (!s.work) continue; const work = this.works[s.work] = new WorkScreen(s.w, s.h); work.mesh.applyMatrix4(s.matrix); world.add(work.mesh) }
     atlas.pack(); k.finish(world, space); top.finish(roof, space); return this;
+  }
+  /** In a big team every screen has a name on it, and every desk a sticky note with the work. All of them are one picture, so they are one draw. */
+  signs() {
+    const { k, tags } = this, P = [], U = [], I = [], V = new THREE.Vector3(), middle = this.point(0, 1.3, -4), quad = (m, w, h, x, y, a, b) => { const n = P.length / 3; for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { P.push(...V.set((i - .5) * w, (.5 - j) * h, 0).applyMatrix4(m).sub(middle).toArray()); U.push((x + i * a) / 2048, 1 - (y + j * b) / 1024) } I.push(n, n + 2, n + 1, n, n + 3, n + 2) }; this.cells = new Map();
+    for (const s of k.screens) { const i = this.cells.size, x = i % 4 * 512, y = (i / 4 | 0) * 341, up = s.h / 2 + .047; k.stack.push(s.matrix); k.add('black', round(.46, .085, .014, .004), [0, up, -.008], FRAME); k.stack.pop(); quad(s.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(0, up, .002)), .44, .0705, x, y, 512, 82); quad(tags.get(s.work), .125, .125, x, y + 84, 256, 256); this.cells.set(s.work, [x, y]) }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); const m = this.board = new THREE.Mesh(g, flat(true)); m.position.copy(middle); m.updateMatrix(); m.renderOrder = 3; m.userData = { map: canvasOf(2048, 1024, () => {}), light: new THREE.Color(1, 1, 1), way: new THREE.Vector3(0, 1, 0) }; this.world.add(m); this.pictures.push(m);
+  }
+  /** Who sits at this desk, and what is the work? Without a name the sign is empty. */
+  label(desk, name = '', work = '') {
+    const at = this.cells?.get(desk); if (!at) return; const { map } = this.board.userData, pen = map.image.getContext('2d'), i = [...this.cells.keys()].indexOf(desk); pen.save(); pen.translate(...at); pen.clearRect(0, 0, 512, 341); if (name) { let size = 58; pen.fillStyle = '#fff6e4'; pen.textAlign = 'center'; pen.textBaseline = 'middle'; do pen.font = `600 ${size}px "Segoe UI"`; while (pen.measureText(name).width > 480 && (size -= 3) > 20); pen.fillText(name, 256, 42); pen.textAlign = 'left'; pen.textBaseline = 'alphabetic' }
+    if (name && work) { pen.translate(0, 84); pen.beginPath(); pen.rect(0, 0, 256, 256); pen.clip(); sticky(work, ['#ffe27a', '#ffb3a7', '#a9e2c8', '#b9d2f2'][i % 4])(pen) } pen.restore(); map.needsUpdate = true;
   }
   /** Simple walls that stand for this room when the light of its neighbour is made. */
   stub() { const { min, max } = this.box, p = (x, y, z) => [x, y, z], quad = (a, b, c, d) => [a, b, c, a, c, d]; return [quad(p(min.x, 0, min.z), p(min.x, 0, max.z), p(max.x, 0, max.z), p(max.x, 0, min.z)), quad(p(min.x, HIGH, min.z), p(max.x, HIGH, min.z), p(max.x, HIGH, max.z), p(min.x, HIGH, max.z)), quad(p(min.x, 0, min.z), p(min.x, HIGH, min.z), p(min.x, HIGH, max.z), p(min.x, 0, max.z)), quad(p(max.x, 0, min.z), p(max.x, 0, max.z), p(max.x, HIGH, max.z), p(max.x, HIGH, min.z))].flat() }

@@ -31,7 +31,8 @@ export class Gadgets {
   refresh() { this.old = true }
   redraw() {
     this.old = false; if (!this.pcView) return; const groups = this.agents(), all = groups.flatMap(g => g.rows), n = k => all.filter(r => r.kind === k).length, { pen, map, w, h } = this.pcView; pen.fillStyle = '#131a2b'; pen.fillRect(0, 0, w, h); pen.textAlign = 'left'; pen.textBaseline = 'middle'; pen.fillStyle = '#eef2ff'; pen.font = '600 52px "Segoe UI"'; pen.fillText(T('Ajanlar'), 50, 70); pen.font = '30px "Segoe UI"'; pen.fillStyle = '#93a1c6'; pen.fillText(T('{0} çalışıyor · {1} seni bekliyor', n('on'), n('ask')), 330, 74, 900);
-    all.slice(0, 18).forEach((r, i) => { const x = 50 + (i % 3) * 400, y = 130 + Math.floor(i / 3) * 94; pen.fillStyle = '#1d2740'; pen.fillRect(x, y, 380, 80); pen.fillStyle = colors[r.kind]; pen.fillRect(x, y, 8, 80); pen.fillStyle = '#eef2ff'; pen.font = '600 28px "Segoe UI"'; pen.fillText(r.record.answers.name, x + 26, y + 27, 330); pen.fillStyle = '#93a1c6'; pen.font = '23px "Segoe UI"'; pen.fillText(r.text, x + 26, y + 57, 330) }); map.needsUpdate = true;
+    const many = all.length > 18, across = many ? 4 : 3, wide = many ? 300 : 400, high = many ? 64 : 94; // more people get smaller cards
+    all.slice(0, many ? 36 : 18).forEach((r, i) => { const x = 50 + (i % across) * wide, y = 130 + Math.floor(i / across) * high, h = high - 14, w = wide - 20; pen.fillStyle = '#1d2740'; pen.fillRect(x, y, w, h); pen.fillStyle = colors[r.kind]; pen.fillRect(x, y, 8, h); pen.fillStyle = '#eef2ff'; pen.font = `600 ${many ? 22 : 28}px "Segoe UI"`; pen.fillText(r.record.answers.name, x + 26, y + h * .34, w - 50); pen.fillStyle = '#93a1c6'; pen.font = `${many ? 18 : 23}px "Segoe UI"`; pen.fillText(r.text, x + 26, y + h * .72, w - 50) }); map.needsUpdate = true;
     if (this.open === 'pc' && this.app === 'agents') this.showAgents();
   }
 

@@ -2,18 +2,21 @@
 import { complete, sample } from './looks.js';
 import { T } from './words.js';
 
+/** How many workers have a desk: a small office, or the same room with long tables. */
+export const FEW = 4, MOST = 11; const sizes = [FEW, 8, MOST]; export const sizeFor = n => sizes.find(s => s >= n) ?? MOST;
+
 const NONE = 'Bu projenin kuralı henüz yok.'; // older versions wrote this on an empty board
 const id = () => crypto.randomUUID(), person = (role, answers, more) => ({ id: id(), role, answers: complete(answers), active: true, ...more });
 /**
  * Everybody except the Patron is one agent. `agent` is the Claude Code session of that person: null until the
  * connection is ready.
  */
-/** The Patron, the head coordinator, and for every project one coordinator and up to four workers. */
+/** The Patron, the head coordinator, and for every project one coordinator and up to eleven workers. */
 export class Team {
   constructor(host, tell, real) { Object.assign(this, { host, tell, real, version: 2, people: [], projects: [], reports: [], rules: [T('Ne yaptığını kısa ve sade anlat.'), T('İzin isteyen koşarak gelir.'), T('Şifre ve anahtar kimseye verilmez.'), T('Bitmeyen işe bitti denmez.'), T('Çayı biten yenisini demler.')] }) }
   async read() {
     if (!this.real) return this.useSample(); const found = this.host ? await fetch('./data/team.json').then(r => r.ok ? r.json() : null) : JSON.parse(localStorage.team ?? 'null'); if (!found?.people) return;
-    this.people = found.people; this.projects = found.projects ?? []; for (const p of this.projects) p.rules = (p.rules ?? []).filter(t => ![NONE, T(NONE)].includes(t)); this.rules = found.rules ?? this.rules; this.costs = found.costs; this.reports = found.reports ?? [];
+    this.people = found.people; this.projects = found.projects ?? []; for (const p of this.projects) p.rules = (p.rules ?? []).filter(t => ![NONE, T(NONE)].includes(t)); this.rules = found.rules ?? this.rules; this.costs = found.costs; this.reports = found.reports ?? []; this.sitTogether();
   }
   save() { if (!this.real) return; const data = JSON.stringify({ version: this.version, rules: this.rules, projects: this.projects, people: this.people, costs: this.costs, reports: this.reports }); this.host ? this.tell({ type: 'save', data }) : localStorage.team = data }
   useSample() {
@@ -26,8 +29,13 @@ export class Team {
   get patron() { return this.people.find(p => p.role === 'patron') }
   get chief() { return this.people.find(p => p.role === 'chief' && p.active) }
   managerOf(project) { return this.people.find(p => p.role === 'manager' && p.active && p.project === project.id) }
+  everybody(project) { return [this.managerOf(project), ...this.workersOf(project)].filter(Boolean) }
   workersOf(project) { return this.people.filter(p => p.role === 'worker' && p.active && p.project === project.id) }
-  freeSeat(project) { return [0, 1, 2, 3].find(i => !this.workersOf(project).some(p => p.seat === i)) }
+  freeSeat(project) { return [...Array(MOST).keys()].find(i => !this.workersOf(project).some(p => p.seat === i)) }
+  /** The desks that this team needs: as many as people work here, and as many as the room has already. */
+  desksFor(project, workers = 0) { return Math.max(project.desks ?? FEW, sizeFor(Math.max(workers, 0, ...this.workersOf(project).map(p => (p.seat ?? 0) + 1)))) }
+  /** At the start of the game a team that got smaller gets its small room back, so people from the far desks move. */
+  sitTogether() { for (const project of this.projects) { const all = this.workersOf(project), desks = sizeFor(all.length); for (const p of all) if (!(p.seat < desks)) { p.seat = undefined; p.seat = this.freeSeat(project) } if (desks > FEW) project.desks = desks; else delete project.desks } }
   /** Which project does this sentence talk about? */
   find(text) { const t = text.toLocaleLowerCase('tr'); return this.projects.find(p => t.includes(p.name.toLocaleLowerCase('tr'))) }
   addProject(answers) { const taken = new Set(this.projects.map(p => p.slot)), project = { id: id(), slot: [...Array(64).keys()].find(i => !taken.has(i)), ...answers }; this.projects.push(project); return project }

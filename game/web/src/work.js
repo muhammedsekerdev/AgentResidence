@@ -189,7 +189,7 @@ let picture; const samples = { manager: () => [test, setup], w1: () => [form, ap
 
 /** Made-up pages for a desk. The project decides what they are about. */
 export function samplesFor(kind, desk, team) {
-  if (desk === 'chief') return [{ name: T('projeler'), picture: overview(team) }]; const set = { strategy: [[game, balance], [balance, game], [game], [balance]], learning: [[lessonPage, quiz], [quiz, lessonPage], [lessonPage], [quiz]] }[kind]; if (!set) return samples[desk](); return desk === 'manager' ? [balance, quiz].slice(kind === 'learning' ? 1 : 0, kind === 'learning' ? 2 : 1) : set[desk[1] - 1];
+  if (desk === 'chief') return [{ name: T('projeler'), picture: overview(team) }]; if (desk[0] === 'w') desk = 'w' + ((desk.slice(1) - 1) % 4 + 1); const set = { strategy: [[game, balance], [balance, game], [game], [balance]], learning: [[lessonPage, quiz], [quiz, lessonPage], [lessonPage], [quiz]] }[kind]; if (!set) return samples[desk](); return desk === 'manager' ? [balance, quiz].slice(kind === 'learning' ? 1 : 0, kind === 'learning' ? 2 : 1) : set[desk[1] - 1];
 }
 /** The head coordinator sees all projects. */
 export function overview(team, state) {

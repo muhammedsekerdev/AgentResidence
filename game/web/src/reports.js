@@ -39,7 +39,7 @@ export class Reports {
   tidy() { const { team } = this.link, late = this.list.filter(r => r.told && !r.heard).slice(-MANY); team.reports = this.list.filter(r => !r.told || late.includes(r)); team.save() }
 
   // ---------- a job that stopped with an error ----------
-  async again(report) { const { link } = this, record = link.record(report.who), { retry } = report; this.told(report); if (!retry || !record?.active) return; if (!await link.ready(link.projectOf(record))) return this.leave(report); report.retry = null; const a = record.agent ??= {}; a.inbox = [retry, ...(a.inbox ?? [])]; link.next(record); link.team.save() }
+  async again(report) { const { link } = this, record = link.record(report.who), { retry } = report; this.told(report); if (!retry || !record?.active) return; if (!await link.ready(link.projectOf(record), [record])) return this.leave(report); report.retry = null; const a = record.agent ??= {}; a.inbox = [retry, ...(a.inbox ?? [])]; link.next(record); link.team.save() }
   /** Nobody does this job any more. A coordinator who waits for it hears that. */
   leave(report, over) { const { link } = this, { retry } = report, record = link.record(report.who); report.retry = null; if (!record) return; if (retry?.from === 'manager') link.report(record, `This task stopped with an error: ${short(report.text, 300)}`); if (over) return; link.next(record); if (record.agent?.tasks?.length) link.settle(record) }
   /** The talk of this person is over, so an old job cannot start again. */
