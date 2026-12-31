@@ -46,6 +46,7 @@ sealed class MainWindow : Form
     CoreWebView2Environment? browser;
     readonly Options options;
     Agents? agents;
+    Web? web;
     public int ExitCode { get; private set; }
 
     public MainWindow(Options options)
@@ -59,7 +60,7 @@ sealed class MainWindow : Form
         Controls.Add(view);
         Shown += async (_, _) => await OpenAsync();
         FormClosing += (_, e) => e.Cancel = !MayClose();
-        FormClosed += (_, _) => agents?.Dispose();
+        FormClosed += (_, _) => { web?.Dispose(); agents?.Dispose(); };
     }
 
     /// <summary>A test window must not take the keyboard from the person.</summary>
@@ -77,18 +78,18 @@ sealed class MainWindow : Form
         var environment = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions(flags));
         browser = environment;
         await view.EnsureCoreWebView2Async(environment);
-        var web = view.CoreWebView2;
-        web.Settings.AreDefaultContextMenusEnabled = false;
-        web.Settings.IsStatusBarEnabled = false;
-        web.Settings.AreDevToolsEnabled = options.ShotFolder is not null || System.Diagnostics.Debugger.IsAttached;
+        var page = view.CoreWebView2;
+        page.Settings.AreDefaultContextMenusEnabled = false;
+        page.Settings.IsStatusBarEnabled = false;
+        page.Settings.AreDevToolsEnabled = options.ShotFolder is not null || System.Diagnostics.Debugger.IsAttached;
 
         // Every file comes from this program. The page cannot reach the internet.
-        web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-        web.WebResourceRequested += (_, e) => e.Response = Serve(environment, e.Request.Uri);
-        web.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Home);
-        web.NewWindowRequested += (_, e) => e.Handled = true;
-        web.WebMessageReceived += async (_, e) => await HearAsync(e.WebMessageAsJson);
-        web.Navigate(Home + "index.html?" + options.Query + (unlimited ? "&unlimited" : ""));
+        page.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        page.WebResourceRequested += (_, e) => e.Response = Serve(environment, e.Request.Uri);
+        page.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Home);
+        page.NewWindowRequested += (_, e) => e.Handled = true;
+        page.WebMessageReceived += async (_, e) => await HearAsync(e.WebMessageAsJson);
+        page.Navigate(Home + "index.html?" + options.Query + (unlimited ? "&unlimited" : ""));
     }
 
     CoreWebView2WebResourceResponse Serve(CoreWebView2Environment environment, string address)
@@ -153,7 +154,7 @@ sealed class MainWindow : Form
         return agents = new Agents(home, options.Claude, message => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Send(message)); });
     }
 
-    void Send(object message) { if (!view.IsDisposed && view.CoreWebView2 is { } web) web.PostWebMessageAsJson(JsonSerializer.Serialize(message)); }
+    void Send(object message) { if (!view.IsDisposed && view.CoreWebView2 is { } page) page.PostWebMessageAsJson(JsonSerializer.Serialize(message)); }
 
     string closeQuestion = "";
     bool MayClose() => options.ShotFolder is not null || agents is not { Working: > 0 } || closeQuestion.Length == 0
@@ -178,6 +179,8 @@ sealed class MainWindow : Form
             return;
         }
         if (message.GetProperty("type").GetString() == "agent") { Agents().Hear(message); return; }
+        if (message.GetProperty("type").GetString() == "web") { await (web ??= new Web(this, Path.Combine(Folder, "Browser"), options.ShotFolder is not null, Send)).HearAsync(message); return; }
+        if (message.GetProperty("type").GetString() == "focus") { if (options.ShotFolder is null) view.Focus(); return; }
         if (message.GetProperty("type").GetString() == "words") { closeQuestion = message.GetProperty("close").GetString() ?? ""; return; }
         if (message.GetProperty("type").GetString() is "claude" or "loads")
         {
@@ -196,12 +199,13 @@ sealed class MainWindow : Form
         {
             case "shot":
                 await using (var file = File.Create(Path.Combine(folder, Path.GetFileName(message.GetProperty("name").GetString()!) + ".png")))
-                    await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
+                    if (message.TryGetProperty("of", out var of)) await web!.PictureAsync(of.GetString()!, file);
+                    else await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
                 view.CoreWebView2.PostWebMessageAsString("shot-done");
                 break;
-            case "front": Activate(); view.Focus(); break;
+            case "front": Activate(); if (message.TryGetProperty("of", out var on)) web!.Focus(on.GetString()!); else view.Focus(); break;
             case "input": // a real key or mouse movement, for tests
-                await view.CoreWebView2.CallDevToolsProtocolMethodAsync(message.GetProperty("method").GetString()!, message.GetProperty("data").GetRawText());
+                await (message.TryGetProperty("of", out var other) ? web!.PageOf(other.GetString()!) : view.CoreWebView2).CallDevToolsProtocolMethodAsync(message.GetProperty("method").GetString()!, message.GetProperty("data").GetRawText());
                 break;
             case "file":
                 await File.WriteAllBytesAsync(Path.Combine(folder, Path.GetFileName(message.GetProperty("name").GetString()!)), message.GetProperty("data").GetBytesFromBase64());
