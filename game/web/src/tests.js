@@ -8,7 +8,7 @@ const look = new THREE.Vector3();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 export async function run(game) {
   const { ask, tell, note, you, crew, floor, team, renderer, canvas, scene, state, camera } = game, end = ok => tell({ type: 'end', ok });
-  if (ask.has('bake')) { await wait(700); return end(true) }
+  if (ask.has('bake')) { if (ask.get('bake') === 'plaza') await (await import('./plaza.js')).openPlaces(game, { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true }); await wait(700); return end(true) }
   if (ask.has('lock')) { you.getUp(); await wait(300); tell({ type: 'front' }); await wait(700); note('focus ' + document.hasFocus()); const mouse = (type, x) => tell({ type: 'input', method: 'Input.dispatchMouseEvent', data: { type, x, y: 500, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 } }); for (const t of ['mousePressed', 'mouseReleased']) mouse(t, 500); await wait(500); note('after a click: ' + you.held); const before = you.turn; for (let i = 1; i < 6; i++) { mouse('mouseMoved', 500 + i * 30); await wait(40) } await wait(150); note('turned without a button: ' + (before - you.turn).toFixed(2)); return end(true) }
   if (ask.has('limits')) { note(ask.has('unlimited') ? 'opened again without the limit' : 'with the limit'); await wait(1500); if (ask.has('unlimited')) { note(document.getElementById('rate').textContent); return end(true) } return document.querySelector('[data-do^=limit]').click() }
   if (ask.has('check')) { const ok = await (await import('./check.js')).check(game); await wait(300); return end(ok) }

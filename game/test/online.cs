@@ -19,7 +19,9 @@ void Say(bool ok, string text) { if (!ok) bad++; Console.WriteLine($"{(ok ? "ok 
 
 if (args is ["rules", ..]) await Rules();
 else if (args is ["words", var folder]) Words(folder);
+else if (args is ["wire", var log, .. var marked]) Traffic(log, marked);
 else if (args is ["tap", var port, var file]) { await Tap(int.Parse(port), file); return 0; }
+else { Console.WriteLine("rules | words <src folder> | wire <file> <marked words> | tap <port> <file>"); return 2; }
 Console.WriteLine(bad == 0 ? "all checks passed" : $"{bad} checks failed");
 return bad == 0 ? 0 : 1;
 
@@ -88,7 +90,7 @@ async Task Rules()
 }
 static JsonObject Go(string to, int floor = 0) => new() { ["type"] = "go", ["to"] = to, ["floor"] = floor };
 static JsonObject Plan(int to) => new() { ["type"] = "plan", ["to"] = to, ["offices"] = new JsonArray(new JsonObject { ["slot"] = 0, ["hidden"] = false, ["kind"] = "books", ["accent"] = "#112233" }), ["workers"] = new JsonArray(new JsonObject { ["n"] = 1, ["slot"] = 0, ["desk"] = "w1", ["look"] = Fake.Look() }), ["things"] = new JsonArray() };
-static JsonObject Crew() => new() { ["type"] = "crew", ["list"] = new JsonArray(new JsonObject { ["n"] = 1, ["x"] = 1, ["z"] = 2, ["turn"] = 0, ["pose"] = "walk", ["works"] = true }) };
+static JsonObject Crew() => new() { ["type"] = "crew", ["list"] = new JsonArray(new JsonObject { ["n"] = 1, ["x"] = 1, ["z"] = 2, ["turn"] = 0, ["pose"] = "walk" }) };
 
 // ---------- the same words on both sides ----------
 void Words(string folder)
@@ -100,6 +102,32 @@ void Words(string folder)
     foreach (var key in new[] { "gender", "mood", "hair", "hairColor", "skin", "eyes", "outfit", "color", "trousers", "beard" }) { var line = Regex.Match(looks, $"\\n  {key}: \\{{(.*)\\}},").Groups[1].Value; var words = Regex.Matches(line, @"(\w+): ['\[]").Select(m => m.Groups[1].Value).ToArray(); Say(words.Length > 1 && words.SequenceEqual(Server(key)), $"{key}: {words.Length} words"); }
     var things = Regex.Matches(Read("things.js"), @"\n  (\w+): \{ label: ").Select(m => m.Groups[1].Value).ToArray(); var mine = Regex.Matches(source, "Word\\(\"kind\"((?:, \"[a-z0-9]+\")+)\\)").Select(m => Regex.Matches(m.Groups[1].Value, "\"([a-z0-9]+)\"").Select(x => x.Groups[1].Value).ToArray()).ToArray(); Say(mine.Any(w => w.SequenceEqual(things)), $"things: {things.Length} words");
     var kinds = Regex.Matches(Read("office.js"), @"\n  (\w+): \{ label: ").Select(m => m.Groups[1].Value).ToArray(); Say(mine.Any(w => w.SequenceEqual(kinds)), $"offices: {kinds.Length} words");
+}
+
+// ---------- what really went over the network ----------
+/// This list is written by hand and does not read Wire.cs, so a new field there makes this check fail.
+void Traffic(string file, string[] marked)
+{
+    const string look = "gender height weight mood hair hairColor skin eyes outfit color trousers beard glasses seed";
+    Dictionary<string, string> allowed = new()
+    {
+        ["up hello"] = "version name company look open jokes code secret blocked", ["up move"] = "x y z turn pose", ["up go"] = "to floor", ["up plan"] = "to offices workers things slot hidden kind accent floor n desk look color x y z turn",
+        ["up crew"] = "list n x z turn pose", ["up answer"] = "id yes", ["up door"] = "open", ["up jokes"] = "yes", ["up kick"] = "id", ["up mute"] = "id yes", ["up block"] = "id yes", ["up slap"] = "id",
+        ["down welcome"] = "id", ["down no"] = "why", ["down floors"] = "list id company number open people", ["down place"] = "to floor why", ["down enter"] = "id tag name company look jokes x y z turn pose", ["down jokes"] = "id yes", ["down leave"] = "id", ["down moves"] = "list id x y z turn pose",
+        ["down wait"] = "floor", ["down knock"] = "id name company look on", ["down visit"] = "id", ["down plan"] = "offices workers things slot hidden kind accent floor n desk look color x y z turn", ["down crew"] = "list n x z turn pose", ["down slap"] = "from to",
+    };
+    var lines = File.ReadAllLines(file); var strange = new HashSet<string>(); var seen = new HashSet<string>(); int messages = 0, voice = 0;
+    foreach (var line in lines)
+    {
+        var parts = line.Split(' ', 3); if (parts.Length < 3 || parts[1] is not ("up" or "down")) continue;
+        if (!parts[2].StartsWith('{')) { voice++; continue; }
+        messages++; var message = JsonNode.Parse(parts[2])!.AsObject(); var key = $"{parts[1]} {message["type"]}"; seen.Add(key);
+        if (!allowed.TryGetValue(key, out var names)) { strange.Add(key); continue; }
+        Walk(message, "", [.. names.Split(' '), "type"]);
+        void Walk(JsonNode? node, string inside, string[] fields) { if (node is JsonArray list) foreach (var x in list) Walk(x, inside, fields); else if (node is JsonObject o) foreach (var (name, value) in o) { if (!(inside == "look" ? look.Split(' ') : fields).Contains(name)) strange.Add($"{key}: {name}"); Walk(value, name, fields); } }
+    }
+    Say(messages > 50 && seen.Count > 12, $"{messages} messages of {seen.Count} kinds and {voice} packets of voice were written down"); Say(strange.Count == 0, "only the fields of the list went over the network" + string.Concat(strange.Select(s => $" [{s}]")));
+    var all = string.Join('\n', lines); var found = marked.Where(m => all.Contains(m, StringComparison.OrdinalIgnoreCase)).ToArray(); Say(marked.Length > 0 && found.Length == 0, $"none of the {marked.Length} marked words went over the network {string.Join(", ", found)}");
 }
 
 // ---------- a listener between the games and the server ----------

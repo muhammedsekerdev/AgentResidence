@@ -53,7 +53,7 @@ public static partial class Wire
         List("workers", 200, Whole("n", 0, 999), Whole("slot", -1, 63), Word("desk", "chief", "manager", "w1", "w2", "w3", "w4"), Look),
         List("things", 60, Word("kind", "tv", "walltv", "sofa", "armchair", "chair", "stool", "table", "lowtable", "tea", "shelf", "lamp", "plant", "tree", "rug", "picture", "map"), Whole("slot", -2, 63), Whole("color", 0, 20), Number("x", -400, 400), Number("y", 0, 4), Number("z", -400, 400), Number("turn", -4, 7)),
     ];
-    static readonly Field[] Crew = [List("list", 200, Whole("n", 0, 999), Number("x", -400, 400), Number("z", -400, 400), Number("turn", -400, 400), Word("pose", Poses), Yes("works"))];
+    static readonly Field[] Crew = [List("list", 200, Whole("n", 0, 999), Number("x", -400, 400), Number("z", -400, 400), Number("turn", -400, 400), Word("pose", Poses))];
 
     /// <summary>From a game to the server.</summary>
     public static readonly IReadOnlyDictionary<string, Field[]> Up = new Dictionary<string, Field[]>

@@ -26,6 +26,11 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
   </ItemGroup>
 
+  <!-- The online building: the same code as in the server. -->
+  <ItemGroup>
+    <Compile Include="..\server\Wire.cs;..\server\Hall.cs" Link="Online\%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- The web files live inside the program. -->
   <ItemGroup>
     <EmbeddedResource Include="..\web\index.html" LogicalName="web/index.html" />

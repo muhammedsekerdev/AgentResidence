@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { makeMaterials, painted, repaint } from './materials.js';
 import { buildCity } from './city.js';
 import { levels, makePicture } from './quality.js';
-import { Light } from './light.js';
+import { Light, STREET } from './light.js';
+import { useGround } from './walk.js';
+import { Online } from './online.js';
 import { Residence } from './residence.js';
 import { Team } from './team.js';
 import { Crew, STUDIO } from './crew.js';
@@ -32,7 +34,7 @@ const materials = await makeMaterials(); lap('textures'); const city = buildCity
 const files = { async read(name) { for (const from of ['./assets/light/', './data/light/']) { const r = await fetch(from + name).catch(() => null); if (r?.ok) return r } return null }, async keep(name, bytes) { send(ask.has('bake') ? 'file' : 'light', name, bytes) } };
 const light = new Light(renderer, city, materials, files, note), floor = new Residence(scene, materials, light, note);
 /** Questions to the program: the list of projects, or a folder that you choose. */
-let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.web) return game.gadgets.hear(m.web, m); if (m?.agent) return game.crew.link.hear(m.agent, m.event); if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title, more) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth, ...more }) });
+let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.web) return game.gadgets.hear(m.web, m); if (m?.online) return game.online.hear(m.online); if (m?.voice) return game.online.voice.hear(m.voice, m.data); if (m?.agent) return game.crew.link.hear(m.agent, m.event); if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title, more) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth, ...more }) });
 const game = { here: floor, question, host, tell, note, testing, ask, state, scene, camera, renderer, canvas, materials, light, floor, team, lap }; window.residence = game;
 
 // ---------- where the camera is ----------
@@ -50,12 +52,14 @@ function resize() { camera.aspect = innerWidth / innerHeight; game.aside(); rend
 /** While the questions are open, the middle of the picture moves to the free part of the window. */
 game.aside = () => { const w = crew?.maker.open ? Math.min(430, innerWidth / 2) : 0; if (w) camera.setViewOffset(innerWidth, innerHeight, w / 2, 0, innerWidth, innerHeight); else camera.clearViewOffset(); camera.updateProjectionMatrix() };
 /** The sun, the lamps, the pictures on the walls and the reflections. */
-game.relight = (only = floor.rooms) => { const people = [...crew.staff.people, ...(crew.preview ? [crew.preview] : [])], shown = people.map(p => p.group.visible); light.set(state.time, floor.rooms); for (const p of people) p.group.visible = false; mirror.mesh.visible = false; floor.show(camera, true); for (const c of floor.closed.values()) c.group.visible = false; floor.roof(true); light.reflect(scene, only); mirror.mesh.visible = true; people.forEach((p, i) => { p.group.visible = shown[i]; crew.lightUp(p, 9) }); game.decor?.relight() };
+game.relight = (only = game.here.rooms, place = game.here) => { place.lit = state.time; const people = [...crew.staff.people, ...(crew.preview ? [crew.preview] : [])], shown = people.map(p => p.group.visible); light.set(state.time, place.rooms); for (const p of people) p.group.visible = false; mirror.mesh.visible = false; place.show(camera, true); for (const c of place.closed?.values() ?? []) c.group.visible = false; place.roof(true); game.online?.shown(false); light.reflect(scene, only); mirror.mesh.visible = true; people.forEach((p, i) => { p.group.visible = shown[i]; crew.lightUp(p, 9) }); game.online?.shown(true); (place === floor ? game.decor : place.things)?.relight(); if (place !== game.here) place.hide() };
+/** You are now in another place: your floor, the square, the lift, or the floor of somebody else. */
+game.enter = (place, x, z, turn) => { const old = game.here; if (old !== place) { old.hide(); game.here = place; floor.away = place !== floor; useGround(place.ground); city.group.position.y = place.low ? STREET : 0; if (place.lit !== state.time) game.relight(place.rooms, place) } you.getUp(); you.put(x, z, turn, -.03); you.body.y = you.body.vy = 0; you.eye.y = you.height = you.tall };
 game.setTime = name => { state.time = name; game.relight(); mark() };
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
-const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
-const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); const decor = game.decor = new Decor(game); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
+const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') && ask.get('bake') !== 'plaza' ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
+const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); const decor = game.decor = new Decor(game), online = game.online = new Online(game); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
 
 // ---------- how many pictures in a second ----------
 const rateBox = document.getElementById('rate'), meter = { since: 0, n: 0, slow: 0, last: 0 };
@@ -69,13 +73,13 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - last)); last = t; const ease = 1 - Math.exp(-dt * 3.2), { view } = state;
   now.eye.lerp(goal.eye, ease); now.at.lerp(goal.at, ease); if (Math.abs(camera.fov - goal.fov) > .01) { camera.fov += (goal.fov - camera.fov) * ease; camera.updateProjectionMatrix() }
   you.findScreen(); if (you.zoom) you.lookClose(dt); else if (you.walking) { you.step(dt); camera.position.copy(you.eye); camera.rotation.set(you.pitch, you.turn, 0, 'YXZ') } else { camera.position.copy(now.eye); if (view === 'desk' && !ask.has('shot')) { camera.position.x += Math.sin(t * .5) * .008; camera.position.y += Math.sin(t * .9) * .004 } camera.up.set(0, 1, 0); camera.lookAt(now.at) }
-  crew.slaps.shake(camera, dt); camera.updateMatrixWorld(); floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump); decor.update(dt); gadgets.update(dt);
-  const works = floor.rooms.filter(r => r.seen).flatMap(r => Object.values(r.works)); for (const w of works) w.debt = (w.debt ?? 0) + dt; const w = works[turn++ % (works.length || 1)]; if (w) { w.tick(Math.min(2, w.debt)); w.debt = 0 } // one screen for each frame
-  if (you.person) { you.person.group.visible = !!you.arm; you.person.bones.neck.scale.setScalar(you.arm && !mirror.on ? .001 : 1) } if (mirror.on || you.arm) you.showBody(dt, floor.at(you.at.x, you.at.z)); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = floor.boss.seen && mirror.seen(camera); count(ms);
+  crew.slaps.shake(camera, dt); camera.updateMatrixWorld(); const { here } = game; if (here === floor) { floor.show(camera, view === 'above'); floor.roof(view !== 'above'); crew.update(dt, game.jump) } else { floor.hide(); here.show(camera); here.roof(true); useGround(floor.ground); crew.update(dt, game.jump); useGround(here.ground) } online.update(dt); decor.update(dt); gadgets.update(dt);
+  const works = here.rooms.filter(r => r.seen).flatMap(r => Object.values(r.works)); for (const w of works) w.debt = (w.debt ?? 0) + dt; const w = works[turn++ % (works.length || 1)]; if (w) { w.tick(Math.min(2, w.debt)); w.debt = 0 } // one screen for each frame
+  if (you.person) { you.person.group.visible = !!you.arm; you.person.bones.neck.scale.setScalar(you.arm && !mirror.on ? .001 : 1) } if (mirror.on || you.arm) you.showBody(dt, here.at(you.at.x, you.at.z)); if (gadgets.open) mirror.on = false; else if (!game.dry) draw(); else mirror.on = floor.boss.seen && mirror.seen(camera); count(ms);
 }
 Object.assign(game, { frame, draw, viewOf, resize });
 const mark = () => { for (const b of document.querySelectorAll('[data-do]')) { const [what, value] = b.dataset.do.split(':'); if (what in state) b.setAttribute('aria-pressed', state[what] === value) } };
-for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { you.stop(); game.setView(v) }, team: () => crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => gadgets.use(v), decor: () => decor.toggle() })[what](value) };
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => { b.blur(); const [what, value] = b.dataset.do.split(':'); ({ view: v => { if (online.home()) { you.stop(); game.setView(v) } }, team: () => online.home() && crew.openTeam(), order: () => crew.openOrder(), time: game.setTime, quality: v => { localStorage.quality = v; game.setQuality(v); mark() }, rate: () => { rateBox.hidden = !rateBox.hidden }, limit: () => tell({ type: 'limit' }), lang: speak, news: v => crew.news(v), walk: () => you.getUp(), use: v => online.home() && gadgets.use(v), decor: () => decor.toggle(), online: () => online.open() })[what](value) };
 game.setView(state.view, true); game.setQuality(state.quality); game.setTime(state.time); lap('first picture');
 if (repaint) { for (const { name, canvas } of painted) send('file', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: .9 })).arrayBuffer())); await wait(1500); tell({ type: 'end', ok: true }) }
 // Nobody chose a level yet: time a few frames, and take a lighter level if this card would not reach 300 in a second.

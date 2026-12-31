@@ -26,20 +26,20 @@ static class Program
 }
 
 /// <summary>Options for development. A normal start needs none of them.</summary>
-record Options(string? ShotFolder, string Query, string Gpu, string? WebFolder, string? Claude, Size Size, bool Unlimited)
+record Options(string? ShotFolder, string Query, string Gpu, string? WebFolder, string? Claude, Size Size, bool Unlimited, string? Home)
 {
     public static Options Read(string[] args)
     {
         string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
         var size = (Value("--size") ?? "1600x900").Split('x').Select(int.Parse).ToArray();
-        return new(Value("--shot"), Value("--query") ?? "", Value("--gpu") ?? "high", Value("--web"), Value("--claude"), new Size(size[0], size[1]), args.Contains("--unlimited"));
+        return new(Value("--shot"), Value("--query") ?? "", Value("--gpu") ?? "high", Value("--web"), Value("--claude"), new Size(size[0], size[1]), args.Contains("--unlimited"), Value("--home"));
     }
 }
 
 sealed class MainWindow : Form
 {
     const string Home = "https://residence.local/";
-    string Folder => options.ShotFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgentResidence");
+    string Folder => options.ShotFolder ?? options.Home ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgentResidence");
     string TeamFile => Path.Combine(Folder, "team.json");
     string UnlimitedFile => Path.Combine(Folder, "unlimited");
     WebView2 view = new() { Dock = DockStyle.Fill };
@@ -47,6 +47,7 @@ sealed class MainWindow : Form
     readonly Options options;
     Agents? agents;
     Web? web;
+    OnlineLink? online;
     public int ExitCode { get; private set; }
 
     public MainWindow(Options options)
@@ -60,7 +61,7 @@ sealed class MainWindow : Form
         Controls.Add(view);
         Shown += async (_, _) => await OpenAsync();
         FormClosing += (_, e) => e.Cancel = !MayClose();
-        FormClosed += (_, _) => { web?.Dispose(); agents?.Dispose(); };
+        FormClosed += (_, _) => { online?.Dispose(); web?.Dispose(); agents?.Dispose(); };
     }
 
     /// <summary>A test window must not take the keyboard from the person.</summary>
@@ -69,7 +70,7 @@ sealed class MainWindow : Form
     async Task OpenAsync()
     {
         var flags = options.Gpu == "low" ? "--force_low_power_gpu" : "--force_high_performance_gpu";
-        if (options.ShotFolder is not null) flags += " --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion";
+        if (options.ShotFolder is not null) flags += " --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required"; // a pretend microphone that beeps
         var unlimited = options.Unlimited || File.Exists(UnlimitedFile);
         if (unlimited) flags += " --disable-frame-rate-limit --disable-gpu-vsync";
         var data = options.ShotFolder is null
@@ -182,6 +183,7 @@ sealed class MainWindow : Form
         }
         if (message.GetProperty("type").GetString() == "agent") { Agents().Hear(message); return; }
         if (message.GetProperty("type").GetString() == "web") { await (web ??= new Web(this, Path.Combine(Folder, "Browser"), options.ShotFolder is not null, Send)).HearAsync(message); return; }
+        if (message.GetProperty("type").GetString() == "online") { (online ??= new OnlineLink(Folder, m => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Send(m)); })).Hear(message); return; }
         if (message.GetProperty("type").GetString() == "focus") { if (options.ShotFolder is null) view.Focus(); return; }
         if (message.GetProperty("type").GetString() == "words") { closeQuestion = message.GetProperty("close").GetString() ?? ""; return; }
         if (message.GetProperty("type").GetString() is "claude" or "loads")

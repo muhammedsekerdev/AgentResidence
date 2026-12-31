@@ -53,7 +53,7 @@ public sealed class Hall : IDisposable
     readonly Dictionary<string, int> addresses = [];
     readonly Dictionary<string, (int Times, long At)> guesses = [];
     readonly HashSet<string> banned;
-    readonly Timer clock;
+    readonly System.Threading.Timer clock;
     readonly byte[] salt;
     int next;
 
@@ -62,7 +62,7 @@ public sealed class Hall : IDisposable
         this.options = options;
         salt = options.Salt.Length > 0 ? Encoding.UTF8.GetBytes(options.Salt) : RandomNumberGenerator.GetBytes(32);
         banned = [.. options.Banned ?? []];
-        clock = new Timer(_ => Tick(), null, 100, 100);
+        clock = new System.Threading.Timer(_ => Tick(), null, 100, 100);
     }
     public int Count { get { lock (gate) return people.Count; } }
     /// <summary>For the person who runs the server: who is here now, and sending somebody away for good.</summary>

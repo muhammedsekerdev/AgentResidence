@@ -71,13 +71,13 @@ const GREY = new THREE.Color(.62, .6, .57), sit = 15 * PI / 180, round2 = v => M
 export class Shown {
   constructor(game, floor) { this.game = game; this.floor = floor; this.list = []; floor.extra = () => this.list.flatMap(t => this.roomOf(t) ? t.solids() : []) }
   /** records: { kind, color, room, x, y, z, turn } */
-  add(record) { const t = new Thing(this.game.materials, record).put(record); t.record = record; this.list.push(t); this.game.scene.add(t.group); this.light(t); this.game.gadgets?.hang(t); return t }
+  add(record) { const t = new Thing(this.game.materials, record).put(record); t.record = record; this.list.push(t); this.game.scene.add(t.group); this.light(t); if (this.floor === this.game.floor) this.game.gadgets?.hang(t); return t }
   /** The room of a thing, or nothing while the room is not there (an office that is still made, a corridor that got shorter). */
   roomOf(t) { const { room, x } = t.record, r = room === 'boss' || room === 'hall' ? this.floor[room] : this.floor.offices.get(room); return r && x > r.box.min.x - .1 && x < r.box.max.x + .1 ? r : undefined }
   light(t) { t.lightUp(this.game.light, this.roomOf(t)) }
   relight() { for (const t of this.list) this.light(t) }
   remove(t) { this.list = this.list.filter(x => x !== t); t.dispose() }
-  update(on = true) { for (const t of this.list) { const room = this.roomOf(t); t.group.visible = on && !!room?.seen; if (room && t.room !== room) this.light(t) } }
+  update() { const on = this.game.here === this.floor; for (const t of this.list) { const room = this.roomOf(t); t.group.visible = on && !!room?.seen; if (room && t.room !== room) this.light(t) } }
   works(room) { return this.list.filter(t => t.work && this.roomOf(t) === room).map(t => t.work) }
   clear() { for (const t of this.list) t.dispose(); this.list = [] }
 }
@@ -114,7 +114,7 @@ export class Decor extends Shown {
   /** Is there an empty wall behind it, and no window, door or picture? */
   bare({ at, look }, room) { const s = Math.sin(at.turn), c = Math.cos(at.turn), way = new THREE.Vector3(-s, 0, -c), { ray } = this.game.you; return [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => { ray.set(new THREE.Vector3(at.x + s * .4 + a * look.w / 2 * c, at.y + b * look.h / 2, at.z + c * .4 - a * look.w / 2 * s), way); const hit = ray.intersectObject(room.world, true)[0]; return hit && hit.distance > .25 && hit.distance < .6 && !['glass', 'picture', 'page'].includes(hit.object.material.name) }) }
   update(dt) {
-    super.update(this.game.here === this.floor); if (!this.on) return; const { you } = this.game; if (!you.walking || this.game.crew.busy || you.zoom) return this.stop(); this.seen = null;
+    super.update(); if (!this.on) return; const { you } = this.game; if (!you.walking || this.game.crew.busy || you.zoom) return this.stop(); this.seen = null;
     if (this.hand) { const p = this.aim(), key = [p.x, p.y, p.z, p.turn, p.room.id, this.hand.kind, this.hand.color].join(); if (key !== this.key) { this.key = key; this.place = p; this.hand.put(p); this.why = this.trouble(this.hand, p.room); this.hand.lightUp(this.game.light, p.room, this.why ? 2 : 1); this.draw() } }
     else { const ray = you.ray; ray.setFromCamera(you.held || this.game.testing ? CENTER : you.mouse, this.game.camera); let near = 5; for (const t of this.list) if (t.group.visible) { const hit = ray.intersectObject(t.group, true)[0]; if (hit && hit.distance < near) { near = hit.distance; this.seen = t } } if (this.seen !== this.shown) { this.shown = this.seen; this.draw() } }
   }

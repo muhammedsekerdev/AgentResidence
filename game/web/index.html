@@ -25,6 +25,10 @@
   #gadget .history { flex: 1; overflow: auto; padding: 22px 34px; border-top: 1px solid #33406a } #gadget .history > div { display: flex; gap: 10px } #gadget ul { list-style: none; margin: 16px 0; padding: 0 } #gadget li { display: flex; align-items: center; gap: 12px; padding: 4px 0 } #gadget li time { width: 120px; flex: none; color: #aab6da } #gadget li button { background: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; text-align: left } #gadget li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8290b8; font-size: 13px }
   #small { position: fixed; height: 40px; border-radius: 12px 12px 0 0; padding: 0 6px } #small input { flex: 1; min-width: 40px } #small button { padding: 4px 9px; font-size: 13px } .side #card { left: auto; right: 14px; bottom: 66px; transform: none; width: 412px; max-height: calc(100vh - 170px) } .covered #card { box-shadow: 0 0 0 1px #33406a, 0 14px 44px #000a }
   #decor { position: fixed; left: 50%; bottom: 54px; transform: translateX(-50%); width: min(1180px, calc(100% - 36px)); padding: 9px 14px; border-radius: 14px; background: #1d1a26e6; text-align: center } #decor[hidden] { display: none } #decor p { margin: 7px 0 0; font-weight: 600 } #decor .bad { color: #ff9a86 } #decor button { padding: 4px 8px; font-size: 12.5px } #decor div { display: flex; flex-wrap: wrap; gap: 2px; justify-content: center }
+  #fade { position: fixed; inset: 0; background: #0d0b12; opacity: 0; pointer-events: none; transition: opacity .3s } #fade.on { opacity: 1 } #mic { position: fixed; right: 18px; bottom: 18px; padding: 9px 16px; border-radius: 12px; background: #2f9f74; font-weight: 600 } #mic[hidden], #knock[hidden], #lift[hidden] { display: none }
+  #knock { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); width: min(460px, calc(100% - 36px)); box-sizing: border-box; padding: 14px 18px; border-radius: 16px; background: #fffaf1f2; color: #2a2433; box-shadow: 0 14px 44px #0006 } #knock p { margin: 0 0 10px; font-size: 17px } #knock button { color: #2a2433; background: #eadfce; margin-right: 8px } #knock .yes { background: #2f7f5b; color: #fff } #knock button::before { content: attr(data-key) " · " }
+  #lift { position: fixed; left: 28px; top: 50%; transform: translateY(-50%); width: min(380px, calc(100% - 56px)); max-height: 80vh; overflow-y: auto; box-sizing: border-box; padding: 16px 18px; border-radius: 16px; background: #1d1a26ee } #lift h2 { margin: 0 0 10px; font: 600 21px Georgia; color: #f3d9a4 } #lift button { display: flex; gap: 12px; width: 100%; padding: 9px 10px; text-align: left } #lift button:hover { background: #ffffff14 } #lift button[aria-pressed=true] { background: #fff8ec } #lift b { width: 22px; color: #ffb070 } #lift span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis } #lift i { font-style: normal; font-weight: 400; color: #a99fb8 } #lift p { margin: 10px 0 0 }
+  #maker .person { display: flex; flex-wrap: wrap; gap: 6px; align-items: center } #maker .person b { flex: 1 1 100% }
   button { font: inherit; font-weight: 600; color: #fff8ec; background: none; border: 0; border-radius: 9px; padding: 7px 12px; cursor: pointer } button[aria-pressed=true] { background: #fff8ec; color: #241f2e } button:focus-visible { outline: 3px solid #ffb070 }
 </style>
 <body>
@@ -37,17 +41,21 @@
   <div><button data-do="lang:tr" lang="tr" title="Türkçe">TR</button><button data-do="lang:en" lang="en" title="English">EN</button></div>
   <div><button data-do="rate:1">FPS</button><button data-do="limit:1">Sınırsız</button></div>
   <div><button data-do="use:pc">Bilgisayar</button><button data-do="use:tv">Televizyon</button></div>
-  <div><button data-do="order:1">Emir ver</button><button data-do="team:1">Ekip</button><button data-do="decor:1">Eşya yerleştir</button></div>
+  <div><button data-do="order:1">Emir ver</button><button data-do="team:1">Ekip</button><button data-do="decor:1">Eşya yerleştir</button><button data-do="online:1">Çevrimiçi</button></div>
   <div><button data-do="news:done">Örnek haber</button><button data-do="news:ask">Örnek izin</button></div>
 </nav>
 <section id="gadget" hidden></section>
 <div id="small" hidden></div>
 <aside id="maker" aria-label="Kişi" hidden></aside>
 <section id="card" aria-live="polite" hidden></section>
+<section id="knock" aria-live="polite" hidden></section>
+<section id="lift" hidden></section>
 <div id="decor" hidden></div>
 <div id="build" role="status" hidden></div>
 <div id="speech" aria-live="polite" hidden></div>
 <div id="hint" hidden></div>
+<div id="mic" hidden></div>
+<div id="fade"></div>
 <div id="help">W A S D yürü · Shift hızlan · Boşluk zıpla (basılı tut, hızlan) · Ctrl eğil (eğilerek zıplamak daha hızlı) · Tab fare imleci · E otur ya da kalk · O emir ver · T konuş · Q tokat · B eşya · 1 / 2 yanıtla</div>
 <script type="module" src="./src/main.js"></script>
 </body>
