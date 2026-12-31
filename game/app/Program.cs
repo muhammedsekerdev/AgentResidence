@@ -59,7 +59,17 @@ sealed class MainWindow : Form
         if (options.ShotFolder is not null) { StartPosition = FormStartPosition.Manual; Location = new Point(-9000, -9000); ShowInTaskbar = false; AutoScaleMode = AutoScaleMode.None; ClientSize = options.Size; }
         Controls.Add(view);
         Shown += async (_, _) => await OpenAsync();
-        FormClosing += (_, e) => e.Cancel = !MayClose();
+        var left = false;
+        FormClosing += async (_, e) =>
+        {
+            if (left) return;
+            if (!MayClose()) { e.Cancel = true; return; }
+            if (web is null) return;
+            e.Cancel = left = true; // the browser keeps your sign-ins first
+            Hide();
+            await web.LeaveAsync();
+            Close();
+        };
         FormClosed += (_, _) => { web?.Dispose(); agents?.Dispose(); };
     }
 
@@ -182,6 +192,24 @@ sealed class MainWindow : Form
         if (message.GetProperty("type").GetString() == "web") { await (web ??= new Web(this, Path.Combine(Folder, "Browser"), options.ShotFolder is not null, Send)).HearAsync(message); return; }
         if (message.GetProperty("type").GetString() == "focus") { if (options.ShotFolder is null) view.Focus(); return; }
         if (message.GetProperty("type").GetString() == "words") { closeQuestion = message.GetProperty("close").GetString() ?? ""; return; }
+        if (message.GetProperty("type").GetString() == "talks")
+        {
+            var place = message.GetProperty("folder").GetString() is { Length: > 0 } project ? project : Path.Combine(Folder, "office");
+            Send(new { reply = message.GetProperty("reply").GetInt32(), data = await Task.Run(() => Projects.Talks(place)) });
+            return;
+        }
+        if (message.GetProperty("type").GetString() == "past")
+        {
+            var (session, size) = (message.GetProperty("session").GetString()!, message.GetProperty("size").GetInt64());
+            // Only when there is something new, because a long talk is a big file.
+            Send(new { reply = message.GetProperty("reply").GetInt32(), data = await Task.Run(() => Projects.FileOf(session) is { } file && file.Length != size ? Projects.Read(file, 60) : null) });
+            return;
+        }
+        if (message.GetProperty("type").GetString() == "design")
+        {
+            Send(new { reply = message.GetProperty("reply").GetInt32(), data = await Agents().OnceAsync(message.GetProperty("system").GetString()!, message.GetProperty("text").GetString()!) });
+            return;
+        }
         if (message.GetProperty("type").GetString() is "claude" or "loads")
         {
             object found = message.GetProperty("type").GetString() == "claude" ? await Agents().CheckAsync() : AgentResidence.Agents.Loads(message.GetProperty("folder").GetString()!);

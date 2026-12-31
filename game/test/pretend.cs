@@ -13,6 +13,16 @@ Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 if (args is ["auth", ..]) { Console.WriteLine("""{"loggedIn":true}"""); return 0; }
 string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
 
+if (Value("--output-format") == "json") // the drawing of an office
+{
+    var words = await Console.In.ReadToEndAsync();
+    JsonObject Part(string s, double x, double y, double z, double w, double h, double d, string c) => new() { ["s"] = s, ["at"] = new JsonArray(x, y, z), ["size"] = new JsonArray(w, h, d), ["c"] = c, ["m"] = "paint" };
+    JsonObject Thing(string name) => new() { ["name"] = name, ["parts"] = new JsonArray(Part("box", 0, .5, 0, 1.2, 1, .8, "#c96f4a"), Part("ball", 0, 1.3, 0, .6, .6, .6, "#f1d9a8"), Part("cone", .4, 1.2, 0, .3, .5, .3, "#5d7a5a")) };
+    var plan = new JsonObject { ["idea"] = "Uydurma tasarım", ["accent"] = "#a8553f", ["wall"] = "#f3e2d0", ["rug"] = "#c96f4a", ["floor"] = "oak", ["desks"] = "flank", ["roof"] = "discs", ["pictures"] = new JsonArray("<svg viewBox='0 0 500 700'><rect width='500' height='700' fill='#f3c98b'/><circle cx='250' cy='300' r='140' fill='#a8553f'/></svg>", "<svg onload='alert(1)'></svg>"), ["big"] = new JsonArray(Thing("one"), Thing("two"), Thing("three")), ["small"] = new JsonArray(Thing("four"), Thing("five")) };
+    Console.WriteLine(new JsonObject { ["type"] = "result", ["result"] = words.Contains("BROKEN") ? "Sorry, no plan." : "```json\n" + plan.ToJsonString() + "\n```", ["total_cost_usd"] = 0.03 }.ToJsonString());
+    return 0;
+}
+
 var server = JsonNode.Parse(Value("--mcp-config")!)!["mcpServers"]!["residence"]!;
 using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
 http.DefaultRequestHeaders.Add("Authorization", ((string)server["headers"]!["Authorization"]!).Replace("${RESIDENCE_KEY}", Environment.GetEnvironmentVariable("RESIDENCE_KEY")));
@@ -32,7 +42,7 @@ async Task<JsonNode> Ask(string tool, JsonObject input) => JsonNode.Parse(await 
 await Desk("initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" });
 var cost = args.Contains("--resume") ? 0.10 : 0;
 var tools = (await Desk("tools/list", []))["tools"]!.AsArray();
-var session = Value("--resume") ?? Guid.NewGuid().ToString();
+var session = (args.Contains("--fork-session") ? null : Value("--resume")) ?? Guid.NewGuid().ToString();
 void Say(JsonObject line) { line["session_id"] = session; Console.WriteLine(line.ToJsonString()); Console.Out.Flush(); }
 void Speak(string text) => Say(new JsonObject { ["type"] = "assistant", ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) } });
 void Did(string tool, JsonObject input, JsonNode result, bool error = false)
@@ -50,7 +60,13 @@ while (await Console.In.ReadLineAsync() is { } line)
     var last = $"You said: {text}";
     if (text.Contains("CRASH")) { Console.Error.WriteLine("made-up error"); return 1; }
     if (text.Contains("SLEEP")) await Task.Delay(600000);
-    if (text.Contains("WHO")) last = $"resumed {args.Contains("--resume")}, mode {Value("--permission-mode")}, tools {tools.Count}, folder {Environment.CurrentDirectory}, about {Value("--append-system-prompt")}";
+    if (text.Contains("WHO")) last = $"resumed {args.Contains("--resume")}, mode {Value("--permission-mode")}, tools {tools.Count}, folder {Environment.CurrentDirectory}, name {Value("--name")}, forked {args.Contains("--fork-session")}, about {Value("--append-system-prompt")}";
+    if (text.Contains("RULE"))
+    {
+        var input = new JsonObject { ["board"] = (string)tools[^1]!["inputSchema"]!["properties"]!["board"]!["enum"]![0]!, ["add"] = new JsonArray("A new rule from the agent."), ["remove"] = new JsonArray("Told by order") };
+        var answer = await Ask("mcp__residence__change_rules", input);
+        last = (string?)answer["behavior"] == "allow" ? await Tool("change_rules", input) : $"Not allowed: {answer["message"]}";
+    }
     if (text.Contains("SHARE") && tools.Count > 1)
     {
         var team = tools[1]!["inputSchema"]!["properties"]!["to"]!["enum"]!.AsArray().Select(n => (string)n!).ToArray();

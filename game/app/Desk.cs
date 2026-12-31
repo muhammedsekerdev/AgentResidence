@@ -14,7 +14,7 @@ namespace AgentResidence;
 /// </summary>
 sealed class Desk : IDisposable
 {
-    record Agent(string Id, string[] Team);
+    record Agent(string Id, string[] Team, string[] Boards);
     record Request(string AgentId, JsonObject Input, TaskCompletionSource<JsonObject> Answer);
 
     readonly HttpListener http = new();
@@ -22,12 +22,12 @@ sealed class Desk : IDisposable
     readonly ConcurrentDictionary<string, Request> open = [];
     readonly Action<string, object> ask;
     readonly Action<string, string> gone;
-    readonly Action<string, object> task;
+    readonly Action<string, object> task, rules;
     readonly int port;
 
-    public Desk(Action<string, object> ask, Action<string, string> gone, Action<string, object> task)
+    public Desk(Action<string, object> ask, Action<string, string> gone, Action<string, object> task, Action<string, object> rules)
     {
-        (this.ask, this.gone, this.task) = (ask, gone, task);
+        (this.ask, this.gone, this.task, this.rules) = (ask, gone, task, rules);
         using (var free = new TcpListener(IPAddress.Loopback, 0)) { free.Start(); port = ((IPEndPoint)free.LocalEndpoint).Port; }
         http.Prefixes.Add($"http://127.0.0.1:{port}/");
         http.Start();
@@ -47,10 +47,10 @@ sealed class Desk : IDisposable
         },
     }.ToJsonString();
 
-    public string Open(string id, string[] team)
+    public string Open(string id, string[] team, string[] boards)
     {
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        keys[key] = new(id, team);
+        keys[key] = new(id, team, boards);
         return key;
     }
 
@@ -144,6 +144,21 @@ sealed class Desk : IDisposable
                 },
             },
         });
+        // It is not on the list of allowed tools, so Claude Code asks the person before every change.
+        if (agent.Boards.Length > 0) tools.Add((JsonNode)new JsonObject
+        {
+            ["name"] = "change_rules", ["description"] = "Change the rules on a board in the office. Only when the Boss tells you to add or remove a rule. The Boss sees the change and says yes or no.",
+            ["inputSchema"] = new JsonObject
+            {
+                ["type"] = "object", ["required"] = new JsonArray("board"),
+                ["properties"] = new JsonObject
+                {
+                    ["board"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray([.. agent.Boards.Select(t => (JsonNode)t)]) },
+                    ["add"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "New rules, each one short sentence." },
+                    ["remove"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Rules to take away, with exactly the same words as on the board." },
+                },
+            },
+        });
         return tools;
     }
 
@@ -174,6 +189,11 @@ sealed class Desk : IDisposable
         {
             task(agent.Id, new { to = (string?)input["to"], text = (string?)input["task"] });
             answer = $"{input["to"]} has the task. Give the other tasks now, then end your turn. The results come to you in a new message.";
+        }
+        else if (name == "change_rules" && agent.Boards.Contains((string?)input["board"]))
+        {
+            rules(agent.Id, input);
+            answer = "The board is changed.";
         }
         else answer = "This does not exist.";
         var result = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = answer }) };
