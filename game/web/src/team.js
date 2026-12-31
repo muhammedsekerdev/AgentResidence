@@ -31,6 +31,8 @@ export class Team {
   managerOf(project) { return this.people.find(p => p.role === 'manager' && p.active && p.project === project.id) }
   everybody(project) { return [this.managerOf(project), ...this.workersOf(project)].filter(Boolean) }
   workersOf(project) { return this.people.filter(p => p.role === 'worker' && p.active && p.project === project.id) }
+  /** The name that agents use for a colleague. A task goes to a name, so the second person with one name in an office gets a number. */
+  called(record) { const { name } = record.answers, i = record.project ? this.people.filter(p => p.active && p.project === record.project && p.answers?.name === name).indexOf(record) : 0; return i > 0 ? `${name} ${i + 1}` : name }
   freeSeat(project) { return [...Array(MOST).keys()].find(i => !this.workersOf(project).some(p => p.seat === i)) }
   /** The desks that this team needs: as many as people work here, and as many as the room has already. */
   desksFor(project, workers = 0) { return Math.max(project.desks ?? FEW, sizeFor(Math.max(workers, 0, ...this.workersOf(project).map(p => (p.seat ?? 0) + 1)))) }

@@ -68,6 +68,7 @@ while (await Console.In.ReadLineAsync() is { } line)
         var answer = await Ask("mcp__residence__change_rules", input);
         last = (string?)answer["behavior"] == "allow" ? await Tool("change_rules", input) : $"Not allowed: {answer["message"]}";
     }
+    if (text.StartsWith("TELL ") && tools.Count > 1) last = await Tool("give_task", new JsonObject { ["to"] = text[5..].Split('\n')[0], ["task"] = "made-up task" });
     if (text.Contains("SHARE") && tools.Count > 1)
     {
         var team = tools[1]!["inputSchema"]!["properties"]!["to"]!["enum"]!.AsArray().Select(n => (string)n!).ToArray();

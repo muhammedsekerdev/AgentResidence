@@ -9,7 +9,7 @@ import { Staff } from './visits.js';
 import { redraw } from './build.js';
 import { plan, system } from './design.js';
 import { restText } from './shared.js';
-import { MOST } from './team.js';
+import { FEW, MOST } from './team.js';
 import { T } from './words.js';
 
 export const STUDIO = { x: 3.1, z: 4.4 }; // a free place in the Patron's room. New people stand here first
@@ -53,8 +53,14 @@ export class Crew {
     const work = room.works[desk], project = this.team.projects.find(p => p.id === record.project); if (work && !work.pages.length && !this.link.real) work.show(samplesFor(project?.kind, desk, this.team)); else if (record.role === 'chief') this.overview(); if (walk) { person.group.position.copy(from); person.turn = person.group.rotation.y; person.pose = 'stand'; this.staff.goToDesk(person) } this.lightUp(person, 9); if (this.link.real) this.link.arrive(record); this.game.gadgets?.refresh(); return person;
   }
   /** The room of this person was built again: the same person with the same news gets the new desk, and the screen shows the same pages. */
-  moveIn(record, room, old) {
-    const p = this.personOf(record), desk = this.deskOf(record); if (!p) return record.answers && this.getReady(record); p.seat = room.seats[desk]; room.label?.(desk, record.answers.name, T(record.answers.job ?? '')); const pages = old.works[desk]?.pages ?? []; if (pages.length) { const work = room.works[desk]; work.show(pages); work.open(0); work.leave() } if (p.state === 'seat') this.staff.sit(p); else { p.way = []; p.again = 0 }
+  moveIn(record, room, old) { const p = this.personOf(record), desk = this.deskOf(record); p ? this.sitAt(record, room, old.works[desk]?.pages ?? []) : record.answers && this.getReady(record) }
+  sitAt(record, room, pages) {
+    const p = this.personOf(record), desk = this.deskOf(record), work = room.works[desk]; if (p) p.seat = room.seats[desk]; room.label?.(desk, record.answers.name, T(record.answers.job ?? '')); if (pages.length || work.pages.length) { work.show(pages); if (pages.length) work.open(0); work.leave() } if (!p) return; p.job = record.answers.job; if (p.state === 'seat') this.staff.sit(p); else { p.way = []; p.again = 0 }
+  }
+  /** This worker becomes the coordinator, and the old coordinator goes on as a worker at that desk. Both keep their talk and their open work. */
+  promote(record) {
+    const project = this.team.projects.find(p => p.id === record.project), old = this.team.managerOf(project), room = this.roomOf(record), { seat } = record, pages = r => [...room?.works[this.deskOf(r)]?.pages ?? []], mine = pages(record), before = old && pages(old), free = this.deskOf(record);
+    if (old) { Object.assign(old, { role: 'worker', seat }); if (['Koordinatör', T('Koordinatör')].includes(old.answers.job)) old.answers.job = T('Çalışan') } record.role = 'manager'; delete record.seat; this.team.save(); if (!room) return; this.sitAt(record, room, mine); if (old) this.sitAt(old, room, before); else { room.works[free]?.show([]); room.label?.(free) } this.game.gadgets?.refresh();
   }
   showCosts() { const { link, game } = this, work = game.floor.boss?.works.costs; if (!work) return; const { chosen } = work; work.show([{ note: '', name: T('Harcama'), picture: link.costs.picture(r => link.busy(r)) }]); work.chosen = chosen }
   /** The screen of the head coordinator: who works now. */
@@ -85,7 +91,7 @@ export class Crew {
   // ---------- the break room: a new person gets ready behind the door, then comes out ----------
   getReady(record) { const project = this.team.projects.find(p => p.id === record.project); if (project) this.fit(project); if (!this.line.includes(record) && this.out?.record !== record) this.line.push(record) }
   /** More people than desks: the office is built again with more of them, while everybody goes on. New people wait in the break room until then. */
-  fit(project, workers) { project.desks = this.team.desksFor(project, workers); const { floor } = this.game; if (!floor.offices.has(project.id) || floor.enough(project) || this.wider.has(project.id)) return; this.wider.add(project.id); this.build([project]) }
+  fit(project, workers) { const desks = this.team.desksFor(project, workers); if (desks > FEW) project.desks = desks; const { floor } = this.game; if (!floor.offices.has(project.id) || floor.enough(project) || this.wider.has(project.id)) return; this.wider.add(project.id); this.build([project]) }
   door(dt) {
     const { hall } = this.game.floor, { inside, outside } = hall.restDoor; let open = false; const o = this.out;
     if (!o) { const i = this.line.findIndex(r => this.roomOf(r)?.seats[this.deskOf(r)]); const next = this.line[0]; if (i >= 0) { const [record] = this.line.splice(i, 1); this.out = { record, t: 0 } } this.sign((this.out?.record ?? next)?.answers.name ?? null) }
@@ -100,7 +106,7 @@ export class Crew {
   /** The agent is a talk that you have in Claude: the same memory, the same messages. The game and Claude write to one talk. */
   takeOver(record, talk) { if (record.agent?.session === talk.id) return; this.link.forget(record); record.agent = { session: talk.id, kept: true, title: talk.title, folder: talk.folder }; this.link.watch(); this.link.past(talk.id).then(past => { const said = past?.said.findLast(s => !s.you); if (said && record.agent && !record.agent.last) { record.agent.last = said.text; this.team.save() } }) }
   save(role, answers, id, more) {
-    const { team } = this, record = team.people.find(p => p.id === id) ?? team.newPerson(role, this.asked); record.answers = answers; { const { talk, ...rest } = more ?? {}; Object.assign(record, rest); if (talk) this.takeOver(record, talk) } team.save(); const person = this.preview; this.preview = null; if (!person) { this.getReady(record); return record } person.update(0, null); this.portrait(person, record).catch(e => this.game.note('ERROR picture ' + e.message));
+    const { team } = this, record = team.people.find(p => p.id === id) ?? team.newPerson(role, this.asked); if (record.project) { const same = team.everybody({ id: record.project }).filter(p => p !== record && p.answers).map(p => p.answers.name), { name } = answers; for (let i = 2; same.includes(answers.name); i++) answers = { ...answers, name: `${name} ${i}` } } record.answers = answers; { const { talk, ...rest } = more ?? {}; Object.assign(record, rest); if (talk) this.takeOver(record, talk) } team.save(); const person = this.preview; this.preview = null; if (!person) { this.getReady(record); return record } person.update(0, null); this.portrait(person, record).catch(e => this.game.note('ERROR picture ' + e.message));
     if (role === 'patron') { setTimeout(() => person.dispose(), 50); this.game.you.dress(answers) } else if (!this.roomOf(record)?.seats[this.deskOf(record)]) { setTimeout(() => person.dispose(), 50); this.getReady(record) } else { const before = this.personOf(record), open = before ? [...(before.news && ['come', 'arrive', 'talk'].includes(before.state) ? [before.news] : []), ...before.mail] : []; this.drop(before); const now = this.hire(record, person, true); for (const news of open) if (!this.staff.has(now, news)) this.staff.send(now, news) } return record;
   }
   /** A small picture of the face, for the list. */
@@ -163,6 +169,7 @@ export class Crew {
       add: project => again(async () => { await this.question({ role: 'worker', project, optional: true, hidden: true }) }),
       project: () => again(() => this.newProjects({ optional: true })),
       remove: record => { const room = this.roomOf(record); this.drop(this.personOf(record)); room?.works[this.deskOf(record)]?.show([]); room?.label?.(this.deskOf(record)); this.link.forget(record); record.active = false; delete record.seat; team.save(); this.openTeam() },
+      lead: record => { this.promote(record); this.openTeam() },
       back: (record, project) => again(async () => { this.maker.close(); Object.assign(record, { active: true, role: 'worker', project: project.id, seat: team.freeSeat(project) }); team.save(); this.getReady(record) }),
       talk: record => { this.goBack(); this.openTalk(record) }, title: record => this.link.titleOf(record), rules: project => { this.maker.close(); this.openRules(project, () => this.openTeam()) },
       forget: record => { team.people = team.people.filter(p => p !== record); team.save(); this.openTeam() } }); this.studio();
