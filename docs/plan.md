@@ -25,12 +25,14 @@
 - **The board with the costs** on the wall: today, the last seven days, every agent, and how full your Claude plan is.
 - **The first day.** You describe yourself and the head coordinator, then mark your projects in a list. The app reads this list from the folders of Claude Code on your computer: only the name, the path and one sentence of the README. You can add another folder or write by hand.
 - **Offices.** Each project gets its own room. Your answers choose the topic, color and floor. There are six topics: books and travel, strategy and games, learning, shop, data and finance, general. The game stays open while the rooms are built: first you wait in your room, and the "maintenance" wall of each office goes away when it is ready.
+- **Big teams.** An office has room for 12 people: one coordinator and eleven workers. Up to five people have the normal room. With more people the same room gets long tables, with 8 or 11 places for workers. The game builds it again while everybody works on. When a team is smaller at the next start of the game, it gets its small room back.
+- **Another coordinator.** "Koordinatör yap" in the team list makes a worker the coordinator. The old coordinator goes on as a worker. Both keep their talk.
 - **Your room** is for the whole residence. The head coordinator works there, and there is a tall mirror.
 - **New people** get ready behind the door of the break room. The sign shows the name. Then they walk to their desk.
 - **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens.
 - **Kitchen** in the corridor, with a double teapot and thin tea glasses.
 - **Tea.** Take a glass in the kitchen with F. Walk slowly: running and jumping spill it. A left click throws the glass. It breaks, and a person who is hit shouts. Wet places and broken glass go away by themselves.
-- **Talks from Claude Code** can become agents, with their title, their memory and their old messages. New agents are possible too. You can change the look, the clothes and the job of everybody later.
+- **Talks from Claude Code** can become agents, with their title, their memory and their old messages. The list also shows the talks of the folders inside your project and of the folder around it, see [connection.md](connection.md). New agents are possible too. You can change the look, the clothes and the job of everybody later.
 - **An office from your words.** Do not choose a topic, just describe the project: Claude makes a plan for the room and the game builds it.
 - **Rules.** Press F at the white board, or write "kural ekle: ..." or "kural sil: 2" to a coordinator.
 - **Names.** Come near to somebody and you see the name and the job.
@@ -42,7 +44,7 @@
 1. **Projects.** Choose projects. Each one becomes an office.
 2. **A new office.** The app asks a few questions about the project and builds a room for its topic. While the first office is built, you wait in your room and the door stays closed. The light of the room is calculated in this time.
 3. **Waiting is not boring.** You see the work through the window and there is a small game on the desk. Now and then the tea lady comes and asks if you want tea.
-4. **People.** Every person except you is one real Claude Code agent: the screen shows the code of that agent, and permission requests and orders belong to that agent. The team file keeps one place for the session of each person. One coordinator and up to four workers in an office, and one head coordinator in your room. "Automatic" gives everybody a look, or you choose hair and clothes.
+4. **People.** Every person except you is one real Claude Code agent: the screen shows the code of that agent, and permission requests and orders belong to that agent. The team file keeps one place for the session of each person. One coordinator and up to eleven workers in an office, and one head coordinator in your room. "Automatic" gives everybody a look, or you choose hair and clothes.
    Give a photo of a person, height and weight, and a sentence like "bigger eyes, thick eyebrows": the drawing tries to look like that person, in the style of the game. Your sentence is more important than the photo. The photo stays on this computer. Claude must look at the photo for this, so it works after the connection to Claude Code, and the app asks before it sends the photo.
 5. **Work.** Call a worker and give a task. Permission requests and questions show all details.
 6. **Morning meeting, waiting line, room light.** The manager tells what happened. People who need you wait in a line. The light of a room shows its state.

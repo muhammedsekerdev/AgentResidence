@@ -23,6 +23,8 @@ Requests come through `--permission-prompt-tool`. This is a small MCP server ins
 
 - One person is one process and one session. The game keeps only the session number, in `team.json`.
 - An agent can also take over a talk that you already have in Claude Code. The game shows the titles of the talks of a project, and you choose a look for each one. It goes on with `--resume`, without a copy, so the agent remembers everything, and what you write in the game goes to the same talk.
+- One team can have talks in more than one folder. The list shows the talks of the chosen folder first, then the talks of all folders inside it and of the folders above it. On the way up it stops at general places (a drive, your home folder, Documents, Desktop) and at a folder that only collects projects: no git repository itself, and two or more other projects in it. The real folder of a talk comes from its file.
+- Every agent starts in the folder of its own talk. The game asks you once for each new folder, before anything starts there. An office saves the folders that you said yes to.
 - The processes run with `--permission-mode manual`. Rules that you wrote in your own Claude Code settings still count, so things that you allowed there come without a question.
 - Every agent has its own random key. The key goes through the environment of that process, not through the command line. A request with an `Origin` header (a web page) is refused.
 - The page can answer only "yes", "no", or the answers to a question. It cannot change what the agent asked for.
@@ -45,9 +47,11 @@ Two programs must not write to one talk at the same time:
 
 - If the talk is in the middle of an answer in another window, your message from the game waits, and goes out when the talk is free.
 - If the talk went on in another window, the game closes its own quiet process and starts it again with `--resume`. So the agent knows the new messages.
+- A talk can be quiet and still be open in another window. Before each message the game asks `claude agents --json`. This list has every session with a running process. If another program has the talk open, the agent comes to you, and you choose: wait until it is closed there, or write anyway. The game never closes another program. After "write anyway" it does not ask again for the same window.
+- If the list does not work, the agent says that the game could not look, once for each agent, and you decide.
 - A Claude window that is already open may show the messages from the game only after you open the talk again.
 
-Tested with the real program and a small model: an old talk with a secret word, a question from the game, a message from outside, and a second question from the game. It was one file the whole time, and the agent knew both. Not tested: how the Claude desktop app shows this.
+Tested with the real program and a small model: an old talk with a secret word, a question from the game, a message from outside, and a second question from the game. It was one file the whole time, and the agent knew both. Not tested: how the Claude desktop app shows this. The question about other windows is tested only with the pretend program.
 
 ## Costs
 
@@ -59,6 +63,7 @@ The costs are saved in `team.json` on this computer, for 60 days.
 
 - Not tested: an answer after some hours, and a computer that sleeps while an agent waits.
 
+- The list of open sessions gives a session number only "when set". A session without a number cannot be found. A session on another computer is not in the list. If somebody opens the talk in Claude after the message went out, the game does not see it before the next message.
 - `claude agents --json` says `busy` for a worker of ours that waits for permission. So this list is not enough to know that somebody waits. We know it for our own workers, because the request comes to us.
 - For sessions from other places we need hooks to know this. The docs say that hooks run in the desktop app too. We did not test it yet.
 - `claude -p` runs the hooks of a project without a trust question. So the game asks before the first start in a folder, and shows which settings files it found.
