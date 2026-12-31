@@ -55,7 +55,7 @@ export function screen(frame, sheet, speed, area, long) {
 let page; export const screenPage = () => page ??= (() => { const c = texture(blank(true)).onObjectUpdate(({ object }) => object.userData.map).rgb; return paint('page', 2, vec4(mix(sRGBTransferOETF(c), c.mul(.9), raw), 1)) })();
 export function town(map, lights) {
   const far = length(positionWorld.sub(cameraPosition)), side = saturate(dot(normalWorld, sunWay)), sunny = vec3(townSky).add(vec3(townSun).mul(side));
-  const day = texture(map).rgb.mul(attribute('color', 'vec3')).mul(sunny).mul(.62), lit = texture(lights).rgb.mul(townLit); return paint('town', 11, vec4(film(mix(day.add(lit), haze, smoothstep(20, 620, far).mul(.92))), 1));
+  const day = texture(map).rgb.mul(attribute('color', 'vec3')).mul(sunny).mul(.62), lit = texture(lights).rgb.mul(townLit); return paint('town', 11, vec4(film(mix(day.add(lit), haze, smoothstep(20, 620, far).mul(.92))), 1), { userData: { order: 11, pictures: [map, lights] } });
 }
 /** Always give two different pictures: when both are the same, three.js makes one texture of them and the second is never seen. */
 export function sky(map, other) { const node = texture(map), next = texture(other), part = uniform(0), power = uniform(1), m = paint('sky', 12, vec4(film(mix(node.rgb.sqrt(), next.rgb.sqrt(), part).pow(2).mul(power)), 1), { side: THREE.BackSide, depthWrite: false }); m.userData = { ...m.userData, node, next, part, power }; return m }
