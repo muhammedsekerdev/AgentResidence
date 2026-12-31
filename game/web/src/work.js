@@ -8,25 +8,32 @@ const words = /(\/\/.*$|'[^']*'|`[^`]*`|"[^"]*")|\b(import|from|export|default|f
 
 export class WorkScreen {
   constructor() {
-    const c = document.createElement('canvas'); c.width = W; c.height = H; this.pen = c.getContext('2d', { alpha: false }); this.map = new THREE.CanvasTexture(c); this.map.colorSpace = THREE.SRGBColorSpace; this.map.anisotropy = 8; this.material = screenPage(this.map); this.pages = []; this.at = 0; this.since = 0; this.shown = 0; this.show([]);
+    const c = document.createElement('canvas'); c.width = W; c.height = H; this.pen = c.getContext('2d', { alpha: false }); this.map = new THREE.CanvasTexture(c); this.map.colorSpace = THREE.SRGBColorSpace; this.map.anisotropy = 8; this.material = screenPage(this.map); this.pages = []; this.tabs = []; this.chosen = false; this.top = null; this.at = 0; this.since = 0; this.shown = 0; this.show([]);
   }
   /** pages: { file, lines: [[' ' | '+' | '-', text]] } for code, or { name, picture: canvas or image } */
-  show(pages) { this.pages = pages; this.at = 0; this.begin() }
+  show(pages) { this.pages = pages; this.at = 0; this.chosen = false; this.begin() }
+  /** You chose a file: the whole file is shown, and the screen stays on it until you leave. */
+  open(i) { if (!this.pages[i]) return; this.at = i; this.chosen = true; this.top = null; this.shown = this.pages[i].lines?.length ?? 0; this.draw() }
+  leave() { this.chosen = false; this.top = null; this.since = 0; this.draw() }
+  /** Which tab is at this place? u, v: 0 to 1 from the lower left corner. */
+  tabAt(u, v) { const x = u * W, y = (1 - v) * H; return y > 62 ? -1 : this.tabs.findIndex(t => x >= t.x && x < t.x + t.w) }
+  get long() { return (this.pages[this.at]?.lines?.length ?? 0) > ROWS }
+  scroll(n) { const all = this.pages[this.at]?.lines?.length ?? 0; if (all <= ROWS) return; this.top = Math.max(0, Math.min(all - ROWS, (this.top ?? all - ROWS) + n)); this.draw() }
   begin() { this.since = 0; const p = this.pages[this.at]; this.shown = p?.lines ? Math.min(6, p.lines.length) : 0; this.draw() }
   /** New lines come one after another, then the next page follows. */
   tick(dt, busy = true) {
-    const p = this.pages[this.at]; if (!p) return; this.since += dt;
+    const p = this.pages[this.at]; if (!p || this.chosen) return; this.since += dt;
     if (p.lines && this.shown < p.lines.length) { if (busy && this.since > .55) { this.since = 0; this.shown++; this.draw() } return }
     if (this.pages.length > 1 && this.since > (p.lines ? 9 : 7)) { this.at = (this.at + 1) % this.pages.length; this.begin() }
   }
   draw() {
-    const p = this.pen, page = this.pages[this.at]; p.fillStyle = '#121826'; p.fillRect(0, 0, W, H); p.textBaseline = 'middle';
+    const p = this.pen, page = this.pages[this.at]; p.fillStyle = '#121826'; p.fillRect(0, 0, W, H); p.textBaseline = 'middle'; if (!page) { p.fillStyle = '#0a0d14'; p.fillRect(0, 0, W, H); this.tabs = []; this.map.needsUpdate = true; return }
     p.fillStyle = '#0c111c'; p.fillRect(0, 0, W, 58); let x = 0; p.font = '23px "Segoe UI"';
-    this.pages.forEach((q, i) => { const t = q.file ?? q.name, w = p.measureText(t).width + 52; if (i === this.at) { p.fillStyle = '#1b2437'; p.fillRect(x, 0, w, 58); p.fillStyle = '#e4683c'; p.fillRect(x, 0, w, 4) } p.fillStyle = i === this.at ? '#eef2ff' : '#7f8db3'; p.fillText(t, x + 26, 31); x += w });
+    this.tabs = []; this.pages.forEach((q, i) => { const t = q.file ?? q.name, w = Math.min(p.measureText(t).width + 52, W / this.pages.length); this.tabs.push({ x, w }); if (i === this.at) { p.fillStyle = '#1b2437'; p.fillRect(x, 0, w, 58); p.fillStyle = '#e4683c'; p.fillRect(x, 0, w, 4) } p.fillStyle = i === this.at ? '#eef2ff' : '#7f8db3'; p.fillText(t, x + 26, 31, w - 40); x += w });
     if (page?.picture) { const { width, height } = page.picture, s = Math.min((W - 80) / width, (H - 138) / height), w = width * s, h = height * s; p.drawImage(page.picture, (W - w) / 2, 58 + (H - 98 - h) / 2, w, h) }
     if (page?.lines) {
-      p.font = FONT; const first = Math.max(0, this.shown - ROWS); let number = 1; for (let i = 0; i < first; i++) if (page.lines[i][0] !== '-') number++;
-      for (let i = first; i < this.shown; i++) {
+      p.font = FONT; const first = this.top ?? Math.max(0, this.shown - ROWS), end = Math.min(this.shown, first + ROWS); let number = 1; for (let i = 0; i < first; i++) if (page.lines[i][0] !== '-') number++;
+      for (let i = first; i < end; i++) {
         const [sign, text] = page.lines[i], y = 84 + (i - first) * ROW; if (sign !== ' ') { p.fillStyle = sign === '+' ? '#1d4a37' : '#54282f'; p.fillRect(0, y - ROW / 2, W, ROW) }
         p.fillStyle = '#5f6c90'; p.textAlign = 'right'; if (sign !== '-') p.fillText(number++, 74, y); p.textAlign = 'left'; p.fillStyle = sign === '+' ? '#7ee2a8' : '#ff9a9a'; if (sign !== ' ') p.fillText(sign, 92, y);
         let from = 0, at = 124; const put = (t, color) => { p.fillStyle = color; p.fillText(t, at, y); at += p.measureText(t).width }; for (const m of text.matchAll(words)) { put(text.slice(from, m.index), '#dbe3f5'); put(m[0], m[1] ? m[1].startsWith('//') ? '#7f8db3' : '#c3e88d' : m[2] ? '#c792ea' : m[3] ? '#f78c6c' : '#82aaff'); from = m.index + m[0].length } put(text.slice(from), '#dbe3f5');
@@ -38,15 +45,38 @@ export class WorkScreen {
 }
 
 // ---------- samples. All of this is made up ----------
-const lines = text => text.trim().split('\n').map(l => [l[0], l.slice(1)]);
+const lines = text => text.replace(/^\n/, '').split('\n').map(l => [l[0], l.slice(1)]);
 const loginPicture = () => {
   const c = document.createElement('canvas'); c.width = 1280; c.height = 720; const p = c.getContext('2d'), g = p.createLinearGradient(0, 0, 1280, 720); g.addColorStop(0, '#f4e3c8'); g.addColorStop(1, '#d98f6b'); p.fillStyle = g; p.fillRect(0, 0, 1280, 720);
   for (let i = 0; i < 26; i++) { p.fillStyle = ['#8c3b2e', '#2f5a5c', '#c98b3a', '#3b4a6b', '#5d6f4e'][i * 7 % 5]; const h = 150 + i * 53 % 90; p.fillRect(40 + i * 21, 610 - h, 18, h) } p.fillStyle = '#6b4730'; p.fillRect(30, 610, 560, 14); p.fillStyle = '#fffaf1'; p.beginPath(); p.roundRect(720, 110, 430, 500, 26); p.fill();
   p.fillStyle = '#2a2433'; p.font = '600 40px Georgia'; p.fillText('Kitap Kulübü', 768, 190); p.font = '22px "Segoe UI"'; p.fillStyle = '#6b6275'; p.fillText('Okuduklarını arkadaşlarınla paylaş.', 768, 228); for (const [y, t] of [[270, 'E-posta'], [360, 'Şifre']]) { p.fillStyle = '#4a4254'; p.font = '18px "Segoe UI"'; p.fillText(t, 768, y); p.strokeStyle = '#d3c7b6'; p.lineWidth = 2; p.beginPath(); p.roundRect(768, y + 12, 334, 46, 10); p.stroke() }
   p.fillStyle = '#2f7f5b'; p.beginPath(); p.roundRect(768, 462, 334, 54, 12); p.fill(); p.fillStyle = '#fff'; p.font = '600 22px "Segoe UI"'; p.fillText('Giriş yap', 890, 496); return c;
 };
-export const samples = {
-  deniz: () => [{ file: 'LoginForm.tsx', lines: lines(`
+const code = (file, text) => ({ file, lines: lines(text) });
+const api = code('session.ts', `
+ import { http } from './http';
+ 
+-export function signIn(email) {
+-  return http.post('/login', { email });
++export async function signIn(email, password) {
++  const answer = await http.post('/login', { email, password });
++  if (answer.status === 401) return { ok: false };
++  return { ok: true, user: answer.body.user };
+ }
++
++export const signOut = () => http.post('/logout');`), style = code('login.css', `
+ .login {
+   display: grid;
+-  gap: 8px;
++  gap: 16px;
++  max-width: 420px;
++  margin-inline: auto;
+ }
++
++.login [role='alert'] {
++  color: #a8322a;
++  font-weight: 600;
++}`), form = code('LoginForm.tsx', `
  import { useState } from 'react';
 -import { Button } from './Button';
 +import { Button, TextField } from './ui';
@@ -74,8 +104,7 @@ export const samples = {
        <Button>Giriş yap</Button>
      </form>
    );
- }`) }, { name: 'giris-sayfasi.png', picture: loginPicture() }],
-  selin: () => [{ file: 'LoginForm.test.tsx', lines: lines(`
+ }`), test = code('LoginForm.test.tsx', `
  import { render, screen } from './setup';
  import { LoginForm } from './LoginForm';
  
@@ -90,5 +119,25 @@ export const samples = {
 +  const done = watch();
 +  render(<LoginForm onDone={done} />);
 +  expect(done).toHaveBeenCalledTimes(1);
-+});`) }],
-};
++});`), setup = code('setup.ts', `
+ import { createUser, renderPage } from './tools';
+ 
+-export const render = renderPage;
++export function render(page) {
++  return { ...renderPage(page), user: createUser() };
++}`), table = code('0007_kitaplar.sql', `
++create table kitaplar (
++  id        integer primary key,
++  baslik    text not null,
++  yazar     text not null,
++  sayfa     integer check (sayfa > 0)
++);
++
++create index kitaplar_yazar on kitaplar (yazar);`), books = code('books.ts', `
+ import { db } from './db';
+ 
++export const byAuthor = name =>
++  db.all('select * from kitaplar where yazar = ?', [name]);
++
+ export const allBooks = () => db.all('select * from kitaplar');`);
+let picture; export const samples = { manager: () => [test, setup], w1: () => [form, api, style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }], w2: () => [table, books], w3: () => [api, test], w4: () => [style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }] };

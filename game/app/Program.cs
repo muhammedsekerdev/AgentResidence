@@ -39,6 +39,7 @@ sealed class MainWindow : Form
 {
     const string Home = "https://residence.local/";
     string Folder => options.ShotFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgentResidence");
+    string TeamFile => Path.Combine(Folder, "team.json");
     string UnlimitedFile => Path.Combine(Folder, "unlimited");
     WebView2 view = new() { Dock = DockStyle.Fill };
     CoreWebView2Environment? browser;
@@ -91,7 +92,8 @@ sealed class MainWindow : Form
         Stream? body = null;
         var path = address.StartsWith(Home) ? Uri.UnescapeDataString(new Uri(address).AbsolutePath.TrimStart('/')) : "";
         if (path.Length > 0 && !path.Contains(".."))
-            body = options.WebFolder is { } folder && !path.StartsWith("three/") && File.Exists(Path.Combine(folder, path))
+            body = path == "data/team.json" ? (File.Exists(TeamFile) ? new MemoryStream(File.ReadAllBytes(TeamFile)) : null)
+                : options.WebFolder is { } folder && !path.StartsWith("three/") && File.Exists(Path.Combine(folder, path))
                 ? new MemoryStream(File.ReadAllBytes(Path.Combine(folder, path)))
                 : Assembly.GetExecutingAssembly().GetManifestResourceStream("web/" + path);
         var type = Path.GetExtension(path) switch
@@ -119,11 +121,22 @@ sealed class MainWindow : Form
         await OpenAsync();
     }
 
+    /// <summary>The people stay on this computer. The file before this one is kept too.</summary>
+    void SaveTeam(string json)
+    {
+        using (JsonDocument.Parse(json)) { }
+        Directory.CreateDirectory(Folder);
+        var fresh = TeamFile + ".new";
+        File.WriteAllText(fresh, json);
+        if (File.Exists(TeamFile)) File.Replace(fresh, TeamFile, TeamFile + ".old"); else File.Move(fresh, TeamFile);
+    }
+
     /// <summary>In shot mode the page says when a picture is ready, and when the test is over.</summary>
     async Task HearAsync(string json)
     {
         var message = JsonDocument.Parse(json).RootElement;
         if (message.GetProperty("type").GetString() == "limit") { BeginInvoke(async () => await ChangeLimitAsync()); return; }
+        if (message.GetProperty("type").GetString() == "save") { SaveTeam(message.GetProperty("data").GetString()!); return; }
         if (options.ShotFolder is not { } folder) return;
         switch (message.GetProperty("type").GetString())
         {
@@ -131,6 +144,10 @@ sealed class MainWindow : Form
                 await using (var file = File.Create(Path.Combine(folder, Path.GetFileName(message.GetProperty("name").GetString()!) + ".png")))
                     await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
                 view.CoreWebView2.PostWebMessageAsString("shot-done");
+                break;
+            case "front": Activate(); view.Focus(); break;
+            case "input": // a real key or mouse movement, for tests
+                await view.CoreWebView2.CallDevToolsProtocolMethodAsync(message.GetProperty("method").GetString()!, message.GetProperty("data").GetRawText());
                 break;
             case "file":
                 await File.WriteAllBytesAsync(Path.Combine(folder, Path.GetFileName(message.GetProperty("name").GetString()!)), message.GetProperty("data").GetBytesFromBase64());

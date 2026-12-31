@@ -7,7 +7,7 @@ import { samples, WorkScreen } from './work.js';
 
 const PI = Math.PI, HIGH = 3.1;
 export const seats = {
-  manager: { at: [3.32, 0, -4.1], turn: -.22 }, worker: { at: [-3.72, 0, -2.35], turn: PI / 2 },
+  manager: { at: [3.32, 0, -4.1], turn: -.22 }, workers: [[-3.72, -2.35, 1], [-1.5, -2.35, -1], [-3.72, -4.15, 1], [-1.5, -4.15, -1]].map(([x, z, side]) => ({ at: [x, 0, z], turn: side * PI / 2 })),
   visitorLeft: { at: [-.72, 0, 1.35], turn: .12 }, visitorRight: { at: [.78, 0, 1.2], turn: -.16 },
 };
 
@@ -57,10 +57,10 @@ export function buildRoom(materials) {
   image(sign('Kitap Kulübü', '#fff6e4'), 1.9, .36, [-2.25, 1.86, .012], 0, [1024, 192], { clear: true });
 
   // desks
-  F.desk(k, [-3.02, 0, -2.35], -PI / 2, { tidy: 0, work: 'deniz' }); F.desk(k, [-2.2, 0, -2.35], PI / 2, { tidy: 1, cloth: '#c98b3a' }); F.desk(k, [-3.02, 0, -4.15], -PI / 2, { tidy: 2 }); F.desk(k, [-2.2, 0, -4.15], PI / 2, { tidy: 4 });
+  [[-3.02, -2.35, -1, 0], [-2.2, -2.35, 1, 1], [-3.02, -4.15, -1, 2], [-2.2, -4.15, 1, 4]].forEach(([x, z, side, tidy], i) => F.desk(k, [x, 0, z], side * PI / 2, { tidy, work: 'w' + (i + 1) }));
   for (const z of [-2.35, -4.15]) { k.add('fabric', round(.04, .62, 1.56, .012), [-2.61, 1.1, z], { color: '#4f8286' }); k.add('black', round(.045, .02, 1.56, .004), [-2.61, 1.415, z], { color: '#1d1e23' }) }
-  F.chair(k, [-3.72, 0, -2.35], PI / 2); F.chair(k, [-1.45, 0, -2.2], -PI / 2 - .35, { cloth: '#c98b3a' }); F.chair(k, [-3.78, 0, -4.25], PI / 2 + .3); F.chair(k, [-1.42, 0, -4.2], -PI / 2 + .2, { cloth: '#c98b3a' });
-  F.desk(k, [3.18, 0, -3.42], PI - .22, { w: 1.9, screens: 1, tidy: 3, work: 'selin' }); F.chair(k, seats.manager.at, seats.manager.turn, { cloth: '#b5533c' });
+  seats.workers.forEach((s, i) => F.chair(k, s.at, s.turn, i % 2 ? { cloth: '#c98b3a' } : {}));
+  F.desk(k, [3.18, 0, -3.42], PI - .22, { w: 1.9, screens: 1, tidy: 3, work: 'manager' }); F.chair(k, seats.manager.at, seats.manager.turn, { cloth: '#b5533c' });
 
   // rules for one person hang at the end of that person's desk, one note for each rule
   k.add('fabric', round(.76, .44, .02, .006), [-3.02, .47, -1.535], { color: '#4f8286' }); [['Renkleri palet dosyasından al', '#ffe27a'], ['Mobil görünümü de dene', '#ffb3a7'], ['İş bitince ekran görüntüsü getir', '#a9e2c8']].forEach(([t, c], i) => image(sticky(t, c), .215, .215, [-3.265 + i * .245, .475 + (i % 2) * .03, -1.5235], 0, [256, 256]));
@@ -100,7 +100,7 @@ export function buildRoom(materials) {
 
   // all computer screens share four materials, and the code on two of them moves
   const screens = [codeScreen(3, '#e4683c', .012), codeScreen(11, '#2f8f8f', .008), codeScreen(23, '#c98b3a'), codeScreen(41, '#7a62c9')];
-  const works = {}; k.screens.forEach((s, i) => { const work = s.work && (works[s.work] = new WorkScreen()), m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), work ? work.material : screens[i % 4]); if (work) { work.mesh = m; work.w = s.w; work.h = s.h; work.show(samples[s.work]()) } m.applyMatrix4(s.matrix); m.renderOrder = 2; world.add(m) });
+  const works = {}; k.screens.forEach((s, i) => { const work = s.work && (works[s.work] = new WorkScreen()), m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), work ? work.material : screens[i % 4]); if (work) { work.mesh = m; work.w = s.w; work.h = s.h;  } m.applyMatrix4(s.matrix); m.renderOrder = 2; world.add(m) });
   atlas.pack(); k.finish(world); top.finish(roof); c.finish(bossChair);
   return { world, roof, bossChair, atlas, pictures, screens, works };
 }
