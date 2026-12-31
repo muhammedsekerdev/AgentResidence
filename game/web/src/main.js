@@ -4,6 +4,7 @@ import { buildCity } from './city.js';
 import { levels, makePicture } from './quality.js';
 import { Light } from './light.js';
 import { Residence } from './residence.js';
+import { clockAt, EUROPE, here, mixAt } from './sun.js';
 import { Team } from './team.js';
 import { Crew, STUDIO } from './crew.js';
 import { You } from './you.js';
@@ -19,7 +20,7 @@ addEventListener('error', e => broke(e.error?.stack ?? e.message)); addEventList
 for (const kind of ['warn', 'error']) { const old = console[kind]; console[kind] = (...a) => { old(...a); tell({ type: 'log', text: kind + ' ' + a.map(x => x?.message ?? x).join(' ').slice(0, 600) }) } }
 const send = (type, name, bytes) => tell({ type, name, data: bytes.toBase64?.() ?? btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')) });
 
-const state = { lang, view: ask.get('view') ?? 'desk', time: ask.get('time') ?? 'day', quality: ask.get('quality') ?? localStorage.quality ?? 'medium' };
+const state = { lang, view: ask.get('view') ?? 'desk', time: ask.get('time') ?? (testing ? 'day' : 'real'), quality: ask.get('quality') ?? localStorage.quality ?? 'medium' };
 const began = performance.now(); document.documentElement.lang = lang; for (const e of document.querySelectorAll('nav button, #help')) e.textContent = T(e.textContent); document.getElementById('maker').setAttribute('aria-label', T('Kişi'));
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: ask.has('webgl') });
 renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; document.body.prepend(renderer.domElement); // our materials make the screen colors themselves
@@ -49,11 +50,19 @@ function resize() { camera.aspect = innerWidth / innerHeight; game.aside(); rend
 /** While the questions are open, the middle of the picture moves to the free part of the window. */
 game.aside = () => { const w = crew?.maker.open ? Math.min(430, innerWidth / 2) : 0; if (w) camera.setViewOffset(innerWidth, innerHeight, w / 2, 0, innerWidth, innerHeight); else camera.clearViewOffset(); camera.updateProjectionMatrix() };
 /** The sun, the lamps, the pictures on the walls and the reflections. */
-game.relight = (only = floor.rooms) => { const people = [...crew.staff.people, ...(crew.preview ? [crew.preview] : [])], shown = people.map(p => p.group.visible); light.set(state.time, floor.rooms); for (const p of people) p.group.visible = false; mirror.mesh.visible = false; floor.show(camera, true); for (const c of floor.closed.values()) c.group.visible = false; floor.roof(true); light.reflect(scene, only); mirror.mesh.visible = true; people.forEach((p, i) => { p.group.visible = shown[i]; crew.lightUp(p, 9) }) };
-game.setTime = name => { state.time = name; game.relight(); mark() };
+game.relight = (only = floor.rooms) => { const people = [...crew.staff.people, ...(crew.preview ? [crew.preview] : [])], shown = people.map(p => p.group.visible); light.set(game.mix(), floor.rooms); for (const r of only) r.mirrored = light.now; for (const p of people) p.group.visible = false; mirror.mesh.visible = false; floor.show(camera, true); for (const c of floor.closed.values()) c.group.visible = false; floor.roof(true); light.reflect(scene, only); mirror.mesh.visible = true; people.forEach((p, i) => { p.group.visible = shown[i]; crew.lightUp(p, 9) }) };
+game.setTime = name => { if (name === 'real' && state.time === 'real') localStorage.zone = zone() === EUROPE ? here : EUROPE; state.time = name; game.relight(); game.showClock(); mark() };
+/** The outside has the real time. Central Europe is the start, a second click on the clock takes the clock of the computer. */
+const zone = game.zone = () => localStorage.zone || EUROPE; game.date = () => ask.has('clock') ? new Date(ask.get('clock')) : new Date(); game.mix = () => state.time === 'real' ? mixAt(game.date(), zone()) : { [state.time]: 1 };
+game.showClock = () => { const b = document.querySelector('[data-do="time:real"]'), europe = zone() === EUROPE; b.textContent = `${europe ? T('Avrupa') : T('Bilgisayar')} ${clockAt(game.date(), zone(), lang)}`; b.title = here === EUROPE ? '' : europe ? T('Bilgisayarının saati için bir daha bas') : T('Avrupa saati için bir daha bas') };
+/** The light goes on in small steps. The reflections need more time, so one room gets them in one step. */
+game.goOn = () => {
+  game.showClock(); if (state.time !== 'real') return; const next = game.mix(), far = (a, b) => Math.max(...[...new Set([...Object.keys(a), ...Object.keys(b)])].map(k => Math.abs((a[k] ?? 0) - (b[k] ?? 0)))); if (far(next, light.now) > .015) light.set(next, floor.rooms);
+  const least = Object.keys(next).length > 1 ? .12 : .015, room = floor.rooms.find(r => far(r.mirrored ?? {}, next) > least); if (room) game.relight([room]);
+}; if (!testing) setInterval(game.goOn, 5000);
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
-const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
+const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: !ask.has('missing'), keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
 const gadgets = game.gadgets = new Gadgets(game); gadgets.start(); const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
 
 // ---------- how many pictures in a second ----------

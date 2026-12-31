@@ -7,7 +7,7 @@ const blank = srgb => { const t = new THREE.DataTexture(new Uint8Array([90, 90, 
 const emptyCube = new THREE.CubeRenderTarget(4, { type: THREE.HalfFloatType }).texture;
 /** The light picture keeps the square root of the light, up to this value. */
 export const RANGE = 12;
-export const exposure = uniform(1), raw = uniform(0), night = uniform(0), sunWay = uniform(new THREE.Vector3(0, 1, 0)), haze = uniform(new THREE.Color('#cfe3ee'));
+export const exposure = uniform(1), raw = uniform(0), townSky = uniform(new THREE.Color()), townSun = uniform(new THREE.Color()), townLit = uniform(0), sunWay = uniform(new THREE.Vector3(0, 1, 0)), haze = uniform(new THREE.Color('#cfe3ee'));
 /** The film: from real light to screen colors. `raw` = 1 keeps real light for reflections and for "high". */
 export const develop = c => sRGBTransferOETF(acesFilmicToneMapping(c, exposure)), film = c => mix(develop(c), c, raw);
 const paint = (name, order, color, more = {}) => { const m = new THREE.NodeMaterial(); m.name = name; m.userData.order = order; m.fragmentNode = color; m.fog = false; Object.assign(m, more); return m };
@@ -54,10 +54,17 @@ export function screen(frame, sheet, speed, area, long) {
 /** A page to read: its colors are not changed by the film, except on "high", where they go through it later. */
 let page; export const screenPage = () => page ??= (() => { const c = texture(blank(true)).onObjectUpdate(({ object }) => object.userData.map).rgb; return paint('page', 2, vec4(mix(sRGBTransferOETF(c), c.mul(.9), raw), 1)) })();
 export function town(map, lights) {
-  const far = length(positionWorld.sub(cameraPosition)), side = saturate(dot(normalWorld, sunWay)), sunny = mix(vec3(.62, .7, .8).add(vec3(1.1, .98, .82).mul(side)), vec3(.22, .19, .3).add(vec3(.95, .42, .26).mul(side)), night);
-  const day = texture(map).rgb.mul(attribute('color', 'vec3')).mul(sunny).mul(.62), lit = texture(lights).rgb.mul(night).mul(1.3); return paint('town', 11, vec4(film(mix(day.add(lit), haze, smoothstep(20, 620, far).mul(.92))), 1));
+  const far = length(positionWorld.sub(cameraPosition)), side = saturate(dot(normalWorld, sunWay)), sunny = vec3(townSky).add(vec3(townSun).mul(side));
+  const day = texture(map).rgb.mul(attribute('color', 'vec3')).mul(sunny).mul(.62), lit = texture(lights).rgb.mul(townLit); return paint('town', 11, vec4(film(mix(day.add(lit), haze, smoothstep(20, 620, far).mul(.92))), 1));
 }
-export function sky(map) { const node = texture(map), power = uniform(1), m = paint('sky', 12, vec4(film(node.rgb.mul(power)), 1), { side: THREE.BackSide, depthWrite: false }); m.userData = { ...m.userData, node, power }; return m }
+/** Always give two different pictures: when both are the same, three.js makes one texture of them and the second is never seen. */
+export function sky(map, other) { const node = texture(map), next = texture(other), part = uniform(0), power = uniform(1), m = paint('sky', 12, vec4(film(mix(node.rgb.sqrt(), next.rgb.sqrt(), part).pow(2).mul(power)), 1), { side: THREE.BackSide, depthWrite: false }); m.userData = { ...m.userData, node, next, part, power }; return m }
+
+/** Two light pictures become one. They keep square roots, so the mix is made with the real light. */
+let blender; export function blendLight(renderer, a, b, part, target) {
+  blender ??= (() => { const A = texture(a, uv()), B = texture(b, uv()), k = uniform(0), m = new THREE.NodeMaterial(); m.fragmentNode = vec4(mix(A.rgb.mul(A.rgb), B.rgb.mul(B.rgb), k).sqrt(), 1); m.depthTest = m.depthWrite = false; return { A, B, k, quad: new THREE.QuadMesh(m) } })();
+  blender.A.value = a; blender.B.value = b; blender.k.value = part; const old = renderer.getRenderTarget(); renderer.setRenderTarget(target); blender.quad.render(renderer); renderer.setRenderTarget(old);
+}
 
 // ---------- people: soft light from the room and one clear anime shadow edge ----------
 export function human(light, map) {
@@ -70,3 +77,10 @@ export const lineColored = () => paint('line', -1, vec4(film(attribute('color', 
 /** The tall mirror shows a second picture of the room. `raw` is the same in both pictures. */
 export const looking = map => paint('looking', 4, vec4(texture(map, vec2(screenUV.x.oneMinus(), screenUV.y)).rgb.mul(vec3(.96, .985, .98)), 1));
 export const footShadow = () => { const r = length(uv().sub(.5)).mul(2); return paint('shadow', 9, vec4(0, 0, 0, smoothstep(1, .1, r).mul(.5)), { transparent: true, depthWrite: false }) };
+
+// ---------- small loose things: a glass of tea, drops, wet places. One light for all of them ----------
+export const handLight = uniform(new THREE.Vector3(.8, .8, .8));
+export function simple(name, order, color, { alpha = 1, edge, solid, edges } = {}) {
+  const c = vec3(uniform(new THREE.Color(color))), a = uniform(alpha), n = normalWorld, look = normalize(cameraPosition.sub(positionWorld)), rim = float(1).sub(saturate(dot(n, look).abs())), soft = n.y.mul(.18).add(.9);
+  const m = paint(name, order, edge ? vec4(film(handLight.mul(pow(rim, 2).mul(1.1).add(.55))), pow(rim, 1.6).mul(.62).add(.09)) : vec4(film(c.mul(handLight).mul(soft)), edges ? a.mul(attribute('soft', 'float')) : a), solid ? {} : { transparent: true, depthWrite: false, side: THREE.DoubleSide }); m.userData.alpha = a; return m;
+}
