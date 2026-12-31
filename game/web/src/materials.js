@@ -1,6 +1,6 @@
 // Every texture here is made by code. Nothing is downloaded.
 import * as THREE from 'three';
-import { flat, glass, glowing, screen, still } from './shade.js';
+import { glass, glowing, screen, still } from './shade.js';
 
 const hash = (x, y, s) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295 };
 const wrap = (v, n) => ((v % n) + n) % n;
@@ -82,20 +82,19 @@ export async function makeMaterials() {
   const one = still('plain'), thin = still('thin', { both: true, shine: 0 }), plain = (rough, metal = 0, material = one) => ({ baked: true, rough, metal, average: [1, 1, 1], material }), lamp = (name, color) => ({ lamp: true, rough: 1, metal: 0, material: glowing(name, color) });
   const all = {
     floorOak: textured('floorOak', .32, planks('#dcbd95', '#ab8156', .34, 14, 2.1), { order: 6 }), floorWalnut: textured('floorWalnut', .26, planks('#a87a55', '#6b4730', .26, 12, 1.7), { order: 6 }),
-    oak: textured('oak', .42, wood('#e4c79c', '#bd9364', .42)), walnut: textured('walnut', .34, wood('#a8744f', '#603d27', .34)),
+    oak: textured('oak', .52, wood('#e4c79c', '#bd9364', .42)), walnut: textured('walnut', .56, wood('#a8744f', '#603d27', .34)),
     carpet: textured('carpet', 1, pile('#59646b', '#39434a', .8), { shine: 0, order: 5 }), rug: textured('rug', 1, pile('#d8cbb8', '#a99a86', .5), { shine: 0, order: 5 }),
     fabric: textured('fabric', 1, weave('#ffffff', '#b9b9b9', .16, 40), { shine: 0 }), mesh: textured('mesh', 1, weave('#3a3d44', '#15161a', .1, 40, 4), { shine: 0, both: true }),
     wall: textured('wall', 1, plaster('#f1ece3', '#e2dacd', 1.4, .93), { shine: 0, order: 7 }), accent: textured('accent', 1, plaster('#2f5a5c', '#234648', 1.4, .9), { shine: 0, order: 7 }), concrete: textured('concrete', 1, plaster('#a7a39d', '#77736f', 2.4, .82), { shine: 0, order: 7 }),
     stone: textured('stone', .16, stone(), { bumps: null }), leather: textured('leather', .45, hide('#5a3524')), blackLeather: textured('blackLeather', .45, hide('#26242a')),
-    black: plain(.42), matte: plain(.72), satin: plain(.3), steel: { ...plain(.32, 1), tint: '#c4c8cf' }, brass: { ...plain(.26, 1), tint: '#dcae62' }, paper: plain(.88), ceramic: plain(.14), soil: plain(1), leaf: plain(1, 0, thin),
+    black: plain(.42), matte: plain(.72), satin: plain(.3), dark: plain(.5), pearl: plain(.22), steel: { ...plain(.32, 1), tint: '#c4c8cf' }, brass: { ...plain(.26, 1), tint: '#dcae62' }, paper: plain(.88), ceramic: plain(.14), soil: plain(1), leaf: plain(1, 0, thin),
     glass: { rough: 0, metal: 0, material: glass() }, lampOffice: lamp('lampOffice', '#fff1dc'), lampWarm: lamp('lampWarm', '#ffc27a'), lampStrip: lamp('lampStrip', '#ffbe78'), signal: { ...lamp('signal', '#7ff0c4'), lamp: false },
   };
   return Object.fromEntries(await Promise.all(Object.entries(all).map(async ([name, m]) => [name, await m])));
 }
 
 // ---------- pictures drawn on a canvas ----------
-const canvasOf = (width, height, draw) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; draw(canvas.getContext('2d'), width, height); const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; return map };
-export const picture = (width, height, draw, more) => flat(canvasOf(width, height, draw), more);
+export const canvasOf = (width, height, draw) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; draw(canvas.getContext('2d'), width, height); const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; return map };
 
 const inks = ['#c792ea', '#82aaff', '#c3e88d', '#f78c6c', '#89ddff', '#ffcb6b', '#d6deeb', '#d6deeb'];
 function codeSheet(seed, lines, width) {

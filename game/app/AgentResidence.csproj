@@ -29,6 +29,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\web\index.html" LogicalName="web/index.html" />
     <EmbeddedResource Include="..\web\assets\*" LogicalName="web/assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\web\assets\light\*" LogicalName="web/assets/light/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\web\src\**\*" LogicalName="web/src/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\web\node_modules\three\build\three.core.js;..\web\node_modules\three\build\three.webgpu.js;..\web\node_modules\three\build\three.tsl.js;..\web\node_modules\three\build\three.nodes.js" LogicalName="web/three/build/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\web\node_modules\three\examples\jsm\**\*.js" LogicalName="web/three/addons/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />

@@ -6,12 +6,15 @@ import { screenPage } from './shade.js';
 const W = 1600, H = 900, FONT = '25px Consolas, "Cascadia Mono", monospace', ROW = 35, ROWS = 21;
 const words = /(\/\/.*$|'[^']*'|`[^`]*`|"[^"]*")|\b(import|from|export|default|function|const|let|return|if|else|await|async|new|test|expect)\b|\b(\d+)\b|([A-Za-z_]\w*)(?=\()/g;
 
+let dark; const offMap = () => { if (!dark) { dark = new THREE.DataTexture(new Uint8Array([9, 12, 19, 255]), 1, 1); dark.colorSpace = THREE.SRGBColorSpace; dark.needsUpdate = true } return dark };
+
 export class WorkScreen {
-  constructor() {
-    const c = document.createElement('canvas'); c.width = W; c.height = H; this.pen = c.getContext('2d', { alpha: false }); this.map = new THREE.CanvasTexture(c); this.map.colorSpace = THREE.SRGBColorSpace; this.map.anisotropy = 8; this.material = screenPage(this.map); this.pages = []; this.tabs = []; this.chosen = false; this.top = null; this.at = 0; this.since = 0; this.shown = 0; this.show([]);
+  constructor(w, h) { this.w = w; this.h = h; this.pages = []; this.tabs = []; this.at = 0; this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), screenPage()); this.mesh.userData.map = offMap(); this.mesh.renderOrder = 2 }
+  start() {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; this.pen = c.getContext('2d', { alpha: false }); this.map = new THREE.CanvasTexture(c); this.map.colorSpace = THREE.SRGBColorSpace; this.map.anisotropy = 8; this.pages = []; this.tabs = []; this.chosen = false; this.top = null; this.at = 0; this.since = 0; this.shown = 0; this.mesh.userData.map = this.map;
   }
   /** pages: { file, lines: [[' ' | '+' | '-', text]] } for code, or { name, picture: canvas or image } */
-  show(pages) { this.pages = pages; this.at = 0; this.chosen = false; this.begin() }
+  show(pages) { if (!pages.length) { this.pages = []; this.tabs = []; this.mesh.userData.map = offMap(); return this.map?.dispose() } if (!this.pen) this.start(); this.mesh.userData.map = this.map; this.pages = pages; this.at = 0; this.chosen = false; this.begin() }
   /** You chose a file: the whole file is shown, and the screen stays on it until you leave. */
   open(i) { if (!this.pages[i]) return; this.at = i; this.chosen = true; this.top = null; this.shown = this.pages[i].lines?.length ?? 0; this.draw() }
   leave() { this.chosen = false; this.top = null; this.since = 0; this.draw() }
@@ -27,7 +30,7 @@ export class WorkScreen {
     if (this.pages.length > 1 && this.since > (p.lines ? 9 : 7)) { this.at = (this.at + 1) % this.pages.length; this.begin() }
   }
   draw() {
-    const p = this.pen, page = this.pages[this.at]; p.fillStyle = '#121826'; p.fillRect(0, 0, W, H); p.textBaseline = 'middle'; if (!page) { p.fillStyle = '#0a0d14'; p.fillRect(0, 0, W, H); this.tabs = []; this.map.needsUpdate = true; return }
+    const p = this.pen, page = this.pages[this.at]; p.fillStyle = '#121826'; p.fillRect(0, 0, W, H); p.textBaseline = 'middle';
     p.fillStyle = '#0c111c'; p.fillRect(0, 0, W, 58); let x = 0; p.font = '23px "Segoe UI"';
     this.tabs = []; this.pages.forEach((q, i) => { const t = q.file ?? q.name, w = Math.min(p.measureText(t).width + 52, W / this.pages.length); this.tabs.push({ x, w }); if (i === this.at) { p.fillStyle = '#1b2437'; p.fillRect(x, 0, w, 58); p.fillStyle = '#e4683c'; p.fillRect(x, 0, w, 4) } p.fillStyle = i === this.at ? '#eef2ff' : '#7f8db3'; p.fillText(t, x + 26, 31, w - 40); x += w });
     if (page?.picture) { const { width, height } = page.picture, s = Math.min((W - 80) / width, (H - 138) / height), w = width * s, h = height * s; p.drawImage(page.picture, (W - w) / 2, 58 + (H - 98 - h) / 2, w, h) }
@@ -140,4 +143,50 @@ const api = code('session.ts', `
 +  db.all('select * from kitaplar where yazar = ?', [name]);
 +
  export const allBooks = () => db.all('select * from kitaplar');`);
-let picture; export const samples = { manager: () => [test, setup], w1: () => [form, api, style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }], w2: () => [table, books], w3: () => [api, test], w4: () => [style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }] };
+const game = code('turn.ts', `
+ import { cards, roll } from './deck';
+ 
+ export function endTurn(game) {
+-  game.turn++;
++  for (const land of game.lands) {
++    land.gold += land.tax - land.army * 2;
++    if (land.gold < 0) land.trust -= 5;
++  }
++  game.card = roll(cards, game.seed);
++  game.turn += 1;
+   return game;
+ }`), balance = code('turn.test.ts', `
+ import { endTurn } from './turn';
+ 
++test('ordu büyürse altın azalır', () => {
++  const land = { gold: 10, tax: 4, army: 6, trust: 50 };
++  endTurn({ lands: [land], turn: 1, seed: 7 });
++  expect(land.gold).toBe(2);
++});`), lessonPage = code('lesson.ts', `
+ export const lesson = {
+   title: 'Fonksiyon nedir?',
+-  steps: [],
++  steps: [
++    'Fonksiyon bir tariftir.',
++    'Girdi alır, iş yapar, sonuç verir.',
++    'Aynı tarif tekrar tekrar kullanılır.',
++  ],
++  example: 'const topla = (a, b) => a + b;',
+ };`), quiz = code('quiz.ts', `
+ import { lesson } from './lesson';
+ 
++export function check(answer) {
++  const right = answer.includes('=>');
++  return right ? 'Doğru!' : 'Bir daha dene: ok işareti eksik.';
++}`);
+let picture; const samples = { manager: () => [test, setup], w1: () => [form, api, style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }], w2: () => [table, books], w3: () => [api, test], w4: () => [style, { name: 'giris-sayfasi.png', picture: picture ??= loginPicture() }] };
+
+/** Made-up pages for a desk. The project decides what they are about. */
+export function samplesFor(kind, desk, team) {
+  if (desk === 'chief') return [{ name: 'projeler', picture: overview(team) }]; const set = { strategy: [[game, balance], [balance, game], [game], [balance]], learning: [[lessonPage, quiz], [quiz, lessonPage], [lessonPage], [quiz]] }[kind]; if (!set) return samples[desk](); return desk === 'manager' ? [balance, quiz].slice(kind === 'learning' ? 1 : 0, kind === 'learning' ? 2 : 1) : set[desk[1] - 1];
+}
+/** The head coordinator sees all projects. */
+function overview(team) {
+  const c = document.createElement('canvas'); c.width = 1520; c.height = 760; const p = c.getContext('2d'); p.fillStyle = '#121826'; p.fillRect(0, 0, 1520, 760); p.fillStyle = '#eef2ff'; p.font = '600 44px "Segoe UI"'; p.fillText('Bütün projeler', 40, 70);
+  team.projects.slice(0, 5).forEach((q, i) => { const y = 120 + i * 124; p.fillStyle = '#1b2437'; p.beginPath(); p.roundRect(40, y, 1440, 104, 16); p.fill(); p.fillStyle = '#e4683c'; p.fillRect(40, y + 20, 7, 64); p.fillStyle = '#eef2ff'; p.font = '600 32px "Segoe UI"'; p.fillText(q.name, 76, y + 46, 560); p.fillStyle = '#93a1c6'; p.font = '24px "Segoe UI"'; p.fillText(q.about, 76, y + 82, 900); const n = team.workersOf(q).length; p.fillText(`${n} çalışan`, 1010, y + 62); for (let k = 0; k < 10; k++) { p.fillStyle = k < 3 + (i * 7 + 4) % 7 ? '#2f9f74' : '#2b3650'; p.fillRect(1190 + k * 27, y + 40, 20, 26) } }); return c;
+}

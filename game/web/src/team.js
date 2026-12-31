@@ -1,0 +1,41 @@
+// The projects and the people. Everything stays in one file on this computer.
+import { complete, sample } from './looks.js';
+
+const id = () => crypto.randomUUID(), person = (role, answers, more) => ({ id: id(), role, answers: complete(answers), active: true, ...more });
+/**
+ * Everybody except the Patron is one agent. `agent` is the Claude Code session of that person: null until the
+ * connection is ready.
+ */
+/** The Patron, the head coordinator, and for every project one coordinator and up to four workers. */
+export class Team {
+  constructor(host, tell, real) { Object.assign(this, { host, tell, real, version: 2, people: [], projects: [], rules: ['Ne yaptığını kısa ve sade anlat.', 'İzin isteyen koşarak gelir.', 'Şifre ve anahtar kimseye verilmez.', 'Bitmeyen işe bitti denmez.', 'Çayı biten yenisini demler.'] }) }
+  async read() {
+    if (!this.real) return this.useSample(); const found = this.host ? await fetch('./data/team.json').then(r => r.ok ? r.json() : null) : JSON.parse(localStorage.team ?? 'null'); if (!found?.people) return;
+    this.people = found.people; this.projects = found.projects ?? []; this.rules = found.rules ?? this.rules;
+  }
+  save() { if (!this.real) return; const data = JSON.stringify({ version: this.version, rules: this.rules, projects: this.projects, people: this.people }); this.host ? this.tell({ type: 'save', data }) : localStorage.team = data }
+  useSample() {
+    this.projects = sampleProjects(); const look = (name, job, gender, more) => ({ name, job, gender, ...more }); this.people = [person('patron', sample.patron), person('chief', look('Ece', 'Ana koordinatör', 'kadin', { height: 170, weight: 64, hair: 'uzun', hairColor: 'kumral', skin: 'acik', eyes: 'kahve', outfit: 'gomlek', color: 'krem', seed: 12 }))];
+    const add = (p, manager, ...workers) => { this.people.push(person('manager', manager, { project: p.id })); workers.forEach((w, seat) => this.people.push(person('worker', w, { project: p.id, seat }))) }, [a, b, c] = this.projects;
+    add(a, { ...sample.manager, job: 'Koordinatör' }, sample.worker, look('Zeynep', 'Test', 'kadin', { height: 162, weight: 55, hair: 'kut', hairColor: 'siyah', outfit: 'kazak', color: 'bordo', seed: 31 }));
+    add(b, look('Kerem', 'Koordinatör', 'erkek', { height: 186, weight: 88, hair: 'kisa', hairColor: 'koyu', beard: 'sakal', outfit: 'ceket', color: 'lacivert', seed: 8 }), look('Defne', 'Oyun kuralları', 'kadin', { hair: 'atkuyrugu', hairColor: 'kahve', outfit: 'gomlek', color: 'yesil', seed: 17 }), look('Ozan', 'Harita', 'erkek', { height: 171, weight: 74, hair: 'kivircik', outfit: 'kazak', color: 'gri', glasses: true, seed: 44 }));
+    add(c, look('Derya', 'Koordinatör', 'kadin', { height: 164, weight: 66, hair: 'basortusu', outfit: 'ceket', color: 'yesil', seed: 9 }), look('Can', 'Ders yazarı', 'erkek', { height: 180, weight: 77, hair: 'cokkisa', skin: 'esmer', outfit: 'gomlek', color: 'mavi', seed: 13 }), look('Melis', 'Eklenti', 'kadin', { height: 158, weight: 52, hair: 'topuz', hairColor: 'sari', outfit: 'kazak', color: 'hardal', glasses: true, seed: 27 }));
+  }
+  get patron() { return this.people.find(p => p.role === 'patron') }
+  get chief() { return this.people.find(p => p.role === 'chief' && p.active) }
+  managerOf(project) { return this.people.find(p => p.role === 'manager' && p.active && p.project === project.id) }
+  workersOf(project) { return this.people.filter(p => p.role === 'worker' && p.active && p.project === project.id) }
+  freeSeat(project) { return [0, 1, 2, 3].find(i => !this.workersOf(project).some(p => p.seat === i)) }
+  /** Which project does this sentence talk about? */
+  find(text) { const t = text.toLocaleLowerCase('tr'); return this.projects.find(p => t.includes(p.name.toLocaleLowerCase('tr'))) }
+  addProject(answers) { const taken = new Set(this.projects.map(p => p.slot)), project = { id: id(), slot: [...Array(64).keys()].find(i => !taken.has(i)), ...answers }; this.projects.push(project); return project }
+  newPerson(role, project) { const record = { id: id(), role, active: true, agent: null, ...(project ? { project: project.id } : {}) }; if (role === 'worker') record.seat = this.freeSeat(project); this.people.push(record); return record }
+  /** What is still missing on the first day, in the order of the questions. */
+  missing() { const list = []; if (!this.patron) list.push({ role: 'patron' }); if (!this.chief) list.push({ role: 'chief' }); if (!this.projects.length) list.push({ role: 'project' }); for (const project of this.projects) { if (!this.managerOf(project)) list.push({ role: 'manager', project }); if (!this.workersOf(project).length) list.push({ role: 'worker', project }) } return list }
+}
+/** Made-up projects for the test pictures. Their light is ready in assets/light. */
+export const sampleProjects = () => [
+  { id: 'a', slot: 0, name: 'Kitap Kulübü', about: 'Kitap okuyanlar için gezi ve tanışma sitesi', kind: 'books', rules: ['Önce test yaz, sonra kodu yaz.', 'Paket kurmadan önce Patrona sor.', 'Metinler sade ve Türkçe olsun.', 'Her commit tek bir iş yapsın.', 'main dalına doğrudan yazma.'] },
+  { id: 'b', slot: 1, name: 'Strateji Oyunu', about: 'Kararlarla oynanan çok oyunculu ülke oyunu', kind: 'strategy', rules: ['Kural değişince belgeyi de değiştir.', 'Denge testini her seferinde çalıştır.', 'Botlara gizli kaynak verme.', 'Türkçe ve İngilizce birlikte gider.'] },
+  { id: 'c', slot: 2, name: 'Öğrenme Atölyesi', about: 'Kod yazarken öğreten araç', kind: 'learning', rules: ['Anlatım kısa ve basit olsun.', 'Her dersin bir örneği olsun.', 'Kullanıcının kodu dışarı çıkmaz.', 'Yeni kelimeyi önce açıkla.'] },
+];

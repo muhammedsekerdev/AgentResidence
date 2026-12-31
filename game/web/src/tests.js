@@ -1,0 +1,31 @@
+// Development only: pictures, speed, and small tests. A player never comes here.
+import * as THREE from 'three';
+import { lookOf } from './looks.js';
+import { makePerson } from './people.js';
+import { STUDIO } from './crew.js';
+const look = new THREE.Vector3();
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+export async function run(game) {
+  const { ask, tell, note, you, crew, floor, team, renderer, canvas, scene, state, camera } = game, end = ok => tell({ type: 'end', ok });
+  if (ask.has('bake')) { await wait(700); return end(true) }
+  if (ask.has('lock')) { you.getUp(); await wait(300); tell({ type: 'front' }); await wait(700); note('focus ' + document.hasFocus()); const mouse = (type, x) => tell({ type: 'input', method: 'Input.dispatchMouseEvent', data: { type, x, y: 500, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 } }); for (const t of ['mousePressed', 'mouseReleased']) mouse(t, 500); await wait(500); note('after a click: ' + you.held); const before = you.turn; for (let i = 1; i < 6; i++) { mouse('mouseMoved', 500 + i * 30); await wait(40) } await wait(150); note('turned without a button: ' + (before - you.turn).toFixed(2)); return end(true) }
+  if (ask.has('limits')) { note(ask.has('unlimited') ? 'opened again without the limit' : 'with the limit'); await wait(1500); if (ask.has('unlimited')) { note(document.getElementById('rate').textContent); return end(true) } return document.querySelector('[data-do^=limit]').click() }
+  if (ask.has('check')) { const ok = await (await import('./check.js')).check(game); await wait(300); return end(ok) }
+
+  const cast = [['kadin', 158, 48, 'kut', 'siyah', 'acik', 'kazak', 'bordo'], ['kadin', 170, 84, 'uzun', 'kumral', 'bugday', 'gomlek', 'mavi', 'yok', 1], ['kadin', 164, 60, 'basortusu', 'koyu', 'bugday', 'ceket', 'yesil'], ['kadin', 175, 63, 'atkuyrugu', 'sari', 'acik', 'gomlek', 'krem'], ['kadin', 160, 58, 'kivircik', 'kizil', 'acik', 'kazak', 'yesil', 'yok', 1], ['erkek', 192, 75, 'kisa', 'siyah', 'bugday', 'ceket', 'lacivert', 'kirli'], ['erkek', 178, 118, 'cokkisa', 'koyu', 'esmer', 'gomlek', 'gri', 'sakal', 1]].map(([gender, height, weight, hair, hairColor, skin, outfit, color, beard = 'yok', glasses], i) => ({ gender, height, weight, hair, hairColor, skin, outfit, color, beard, glasses: !!glasses, seed: i + 3 }));
+  const triangles = g => { let n = 0; g.traverse(o => { if (o.isMesh) n += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 }); return n }; note('triangles: ' + floor.rooms.map(r => `${r.kind} ${triangles(r.world) + triangles(r.roof)}`).join(', ') + `, people ${crew.staff.people.map(p => triangles(p.group)).join(' + ')}`);
+  const frames = n => new Promise(done => { const step = () => n-- ? requestAnimationFrame(step) : done(); step() }); await frames(30);
+  for (const item of ask.get('shot').split(',')) {
+    const [view, time, quality, act] = item.split('.'); if (quality !== state.quality) game.setQuality(quality); if (time !== state.time) game.setTime(time); you.stop(); game.setView(view, true); if (act === 'picture') { const r = team.newPerson('worker', team.projects[2]); r.answers = { ...team.people[3].answers, name: 'Mert' }; crew.getReady(r); game.jump = .03; for (let i = 0; i < 400 && !r.picture; i++) await frames(1); game.jump = 0; crew.openTeam(); document.getElementById('maker').scrollTop = 900 }
+    if (view === 'zoom') { you.getUp(); const work = floor.offices.get(team.projects[0].id).works.w1, { p, face, side } = you.place(work); you.put(p.x + face.x * 1.2 + side.x * .5, p.z + face.z * 1.2 + side.z * .5, 0); you.turn = Math.atan2(you.at.x - p.x, you.at.z - p.z); await wait(9000); if (act !== 'near') { you.near = work; you.toggleZoom() } await wait(500) }
+    if (view === 'mirror') { you.getUp(); you.put(3.3, 4.35, -Math.PI / 2 - .12, -.08); await frames(30) } if (view === 'walk') { you.getUp(); you.put(0, 1.6, .35) }
+    if (act === 'cast') cast.forEach((a, i) => { const p = makePerson(lookOf(a)); p.group.position.set(STUDIO.x - 2.1 + i * .7, 0, STUDIO.z); Object.assign(p, { pose: 'stand', seat: { x: 0, z: 0 }, state: 'seat', turn: 0, record: {}, errands: [] }); crew.staff.people.push(p); scene.add(p.group) }); if (act === 'team') crew.openTeam(); if (act === 'order') crew.openOrder(); if (act === 'project') crew.newProjects({ optional: true }); if (act === 'new') { crew.asked = team.projects[2]; const r = team.newPerson('worker', team.projects[2]); r.answers = lookOf && { ...team.people[3].answers, name: 'Mert' }; crew.getReady(r); await frames(70) } if (act === 'close') { const p = { id: 'x', slot: 3, name: 'Kasa Defteri' }; floor.close(p); floor.progress(p, .4) }
+    await frames(12); if (act in { done: 1, ask: 1, both: 1 }) { crew.news(act === 'both' ? 'done' : act); if (act === 'both') crew.news('ask'); game.jump = .05; for (let i = 0; i < 900 && !crew.staff.talking; i++) await frames(1); game.jump = 0; await frames(25) } await frames(12);
+    const works = [], gpu = [], gaps = [], timer = new THREE.GPUTimer(renderer); let seen = 0; await new Promise(done => { let start = 0; const step = t => { start ||= t; if (seen) gaps.push(t - seen); seen = t; if (t - start < 900) requestAnimationFrame(step); else done() }; requestAnimationFrame(step) });
+    for (let i = 0; i < 12; i++) { await frames(1); timer.begin(); const a = performance.now(); game.draw(); works.push(performance.now() - a); gpu.push((await timer.end())?.delta ?? 0) } const mid = a => a.sort((x, y) => x - y)[a.length >> 1] ?? 0, fps = 1000 * gaps.length / gaps.reduce((a, b) => a + b, 0), size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    note(`${item}: ${fps.toFixed(0)} fps, slowest 1% ${(gaps.sort((a, b) => b - a)[gaps.length / 100 | 0]).toFixed(1)} ms, graphics card ${mid(gpu).toFixed(2)} ms, script ${mid(works).toFixed(2)} ms, ${size.x}x${size.y}, ${renderer.info.render.triangles} triangles, ${renderer.info.render.drawCalls} draws, rooms ${floor.rooms.filter(r => r.seen).length}`);
+    if (!ask.has('nopic')) { const heard = new Promise(done => game.host?.addEventListener('message', done, { once: true })); tell({ type: 'shot', name: item.replace(':', '') }); await Promise.race([heard, wait(12000)]) }
+  }
+  end(true);
+}

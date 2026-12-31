@@ -101,7 +101,7 @@ export class Atlas {
 }
 
 export class Kit {
-  constructor(materials, atlas) { this.materials = materials; this.atlas = atlas; this.bins = new Map(); this.stack = [new THREE.Matrix4()] }
+  constructor(materials, atlas, base = new THREE.Matrix4()) { this.materials = materials; this.atlas = atlas; this.bins = new Map(); this.stack = [base] }
 
   /** Everything added inside `work` is placed at this position, turned by `turn`. */
   at([x, y, z], turn, work) {
@@ -124,8 +124,8 @@ export class Kit {
   }
 
   /** One mesh for each material. Call it after `atlas.pack()`. */
-  finish(parent) {
-    for (const [material, list] of this.bins) { const mesh = new THREE.Mesh(mergeGeometries(list), material); mesh.name = material.name; mesh.renderOrder = material.userData.order ?? 0; mesh.matrixAutoUpdate = false; parent.add(mesh) }
+  finish(parent, space) {
+    for (const [material, list] of this.bins) { const mesh = new THREE.Mesh(mergeGeometries(list), material); mesh.name = material.name; mesh.renderOrder = material.userData.order ?? 0; mesh.matrixAutoUpdate = false; mesh.userData.space = space; mesh.geometry.computeBoundingSphere(); parent.add(mesh) }
     this.bins.clear();
   }
 }

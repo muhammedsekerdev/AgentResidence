@@ -120,3 +120,33 @@ export function kitchen(k, at, turn, w = 2.3) { k.at(at, turn, () => {
   for (let i = 0; i < 8; i++) mug(k, [-w / 2 + .14 + i * .1, 1.636, -.17], pick(['#f1ece3', '#d9775b', '#e8b53c', '#7f9a95']), i); for (let i = 0; i < 5; i++) { const x = .1 + i * .16; k.add('glass', tube(.05, .15), [x, 1.71, -.17]); k.add('soil', tube(.046, .09), [x, 1.69, -.17], { color: pick(['#3a2114', '#7a5230', '#c9a36a']) }); k.add('oak', tube(.052, .02), [x, 1.795, -.17]) }
   hanging(k, [-w / 2 + .2, 2.035, -.14], 8); bookRow(k, -.4, .4, 2.035, -.17, .24); smallPlant(k, [.75, 2.035, -.17], 1.5) }) }
 export function stool(k, at) { k.at(at, 0, () => { k.add('oak', tube(.17, .035, .165), [0, .66, 0]); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + .78; k.add('black', tube(.012, .67), [Math.sin(a) * .15, .33, Math.cos(a) * .15], { turn: [.09 * Math.cos(a), 0, -.09 * Math.sin(a)], color: '#1d1e23' }) } k.add('black', ring(.16, .008), [0, .24, 0], { turn: [PI / 2, 0, 0], color: '#1d1e23' }) }) }
+
+// ---------- tea ----------
+/** A thin Turkish tea glass on its small plate, with a spoon and sugar. */
+export function teaGlass(k, at, turn = 0, full = true) {
+  k.at(at, turn, () => {
+    k.add('ceramic', lathe([[0, .002], [.03, .002], [.052, .009], [.054, .011], [.03, .005], [0, .005]], 20), [], { color: '#f6f1e8' }); k.add('ceramic', ring(.047, .0022, PI * 2, 20), [0, .0095, 0], { turn: [PI / 2, 0, 0], color: '#b3372f' });
+    if (full) k.add('satin', lathe([[0, .012], [.018, .012], [.0215, .025], [.0165, .045], [.0205, .066], [0, .067]], 14), [], { color: '#a3330f' });
+    k.add('glass', lathe([[.019, .008], [.0235, .025], [.018, .046], [.0245, .082]], 16)); k.add('brass', ring(.0243, .0009, PI * 2, 18), [0, .082, 0], { turn: [PI / 2, 0, 0] });
+    k.add('steel', round(.009, .002, .085, .001), [.034, .014, .012], { turn: [0, .5, 0] }); k.add('steel', ball(.009, 8), [.054, .014, .05], { scale: [1, .35, 1.3] }); for (const s of [0, 1]) k.add('paper', round(.013, .011, .013, .002), [-.034, .016, -.012 + s * .02], { turn: [0, s, 0], color: '#ffffff' });
+  });
+}
+/** Two teapots, one on the other: water below, tea above. */
+export function teapots(k, at, turn = 0) {
+  k.at(at, turn, () => {
+    const pot = (y, s) => { k.add('steel', lathe([[0, 0], [.085, 0], [.108, .02], [.112, .07], [.09, .115], [.066, .13], [.066, .137], [0, .137]], 26), [0, y, 0], { scale: s, color: '#e6e8ec' }); k.add('steel', wire([[.095, .045, 0], [.15, .075, 0], [.172, .13, 0], [.19, .137, 0]], .013, 10), [0, y, 0], { scale: s, color: '#e6e8ec' }); k.add('dark', wire([[-.09, .115, 0], [-.165, .125, 0], [-.175, .06, 0], [-.11, .03, 0]], .0095, 12), [0, y, 0], { scale: s, color: '#1b1b20' }) };
+    pot(0, 1); pot(.137, .78); k.add('steel', lathe([[.052, 0], [.045, .014], [.014, .022], [0, .022]], 20), [0, .244, 0], { color: '#e6e8ec' }); k.add('dark', ball(.013), [0, .276, 0], { color: '#1b1b20' });
+  });
+}
+/** The kitchen that everybody uses. The tea is always ready. */
+export function teaKitchen(k, at, turn, w = 3.2) {
+  k.at(at, turn, () => {
+    k.add('walnut', round(w, .84, .58, .006), [0, .5, 0]); k.add('black', block(w - .04, .08, .5), [0, .04, 0], { color: '#1d1e23' }); k.add('stone', round(w + .04, .035, .63, .006), [0, .937, .01]); k.add('stone', block(w, .5, .015), [0, 1.2, -.29]);
+    for (let i = 0; i < 6; i++) { const cw = w / 6, x = -w / 2 + cw * (i + .5); k.add('walnut', round(cw - .008, .8, .016, .004), [x, .5, .295], { color: '#efe6dc' }); k.add('brass', round(.012, .16, .018, .004), [x + (i % 2 ? -1 : 1) * (cw / 2 - .05), .7, .312]) }
+    const y = .955; k.at([-.35, y, .01], 0, () => { k.add('dark', round(.62, .012, .46, .004), [0, .006, 0], { color: '#101116' }); for (const [x, z, r] of [[-.15, 0, .1], [.17, .08, .07], [.17, -.1, .07]]) k.add('steel', ring(r, .0025, PI * 2, 28), [x, .0135, z], { turn: [PI / 2, 0, 0], color: '#6d7078' }); k.add('lampStrip', ring(.075, .004, PI * 2, 28), [-.15, .0135, 0], { turn: [PI / 2, 0, 0] }); teapots(k, [-.15, .014, 0], .5) });
+    k.at([.42, y, .06], 0, () => { k.add('steel', tube(.25, .008, .255, 36), [0, .006, 0], { color: '#dfe1e6' }); k.add('steel', ring(.252, .008, PI * 2, 36), [0, .016, 0], { turn: [PI / 2, 0, 0], color: '#dfe1e6' }); for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; teaGlass(k, [Math.sin(a) * .165, .011, Math.cos(a) * .165], a, i < 4) } k.add('glass', lathe([[.03, 0], [.05, .012], [.052, .05]], 18), [0, .011, 0]); for (let i = 0; i < 9; i++) k.add('paper', round(.014, .012, .014, .002), [random(-.024, .024), .022 + (i / 5 | 0) * .013, random(-.024, .024)], { turn: [0, random(0, 1.5), 0], color: '#ffffff' }) });
+    k.at([1.02, y, -.02], 0, () => { k.add('steel', block(.5, .004, .36), [0, .002, 0], { color: '#8d9095' }); k.add('steel', wire([[0, 0, -.13], [0, .26, -.13], [0, .32, -.07], [0, .3, 0], [0, .25, .01]], .011), [], {}) }); k.at([-1.15, y, -.05], .1, () => { k.add('oak', tube(.055, .13, .06), [0, .065, 0]); k.add('brass', tube(.058, .016), [0, .137, 0]); k.add('matte', round(.09, .15, .06, .008), [.16, .075, 0], { color: '#b3372f' }); k.add('paper', block(.06, .06, .002), [.16, .08, .031], { color: '#f7ecd2' }); mug(k, [-.17, 0, .04], '#e9e2d6', 1) });
+    for (const h of [1.62, 2.02]) { k.add('walnut', round(w, .03, .24, .004), [0, h, -.17]); k.add('lampStrip', block(w - .1, .006, .012), [0, h - .02, -.08]) } for (let i = 0; i < 12; i++) teaGlass(k, [-w / 2 + .16 + i * .125, 1.636, -.17], i, false); for (let i = 0; i < 6; i++) mug(k, [.35 + i * .2, 1.636, -.17], pick(['#f1ece3', '#d9775b', '#e8b53c', '#7f9a95']), i);
+    for (let i = 0; i < 5; i++) { const x = -.9 + i * .16; k.add('glass', tube(.05, .15), [x, 2.11, -.17]); k.add('soil', tube(.046, .09), [x, 2.09, -.17], { color: ['#5a2a14', '#7a5230', '#c9a36a', '#3a2114', '#8a3a1c'][i] }); k.add('oak', tube(.052, .02), [x, 2.195, -.17]) } hanging(k, [-w / 2 + .2, 2.035, -.14], 8); bookRow(k, .1, .8, 2.035, -.17, .24); smallPlant(k, [1.2, 2.035, -.17], 1.5);
+  });
+}

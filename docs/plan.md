@@ -23,7 +23,8 @@ One project office and the room of the Patron, with two people. We build other r
 1. **Projects.** Choose projects. Each one becomes an office.
 2. **A new office.** The app asks a few questions about the project and builds a room for its topic. While it is built, you wait in the manager's room and the door stays closed. The light of the room is calculated in this time.
 3. **Waiting is not boring.** You see the work through the window and there is a small game on the desk. Now and then the tea lady comes and asks if you want tea.
-4. **People.** One manager and up to four workers in an office. "Automatic" gives everybody a look, or you choose hair and clothes.
+4. **People.** Every person except you is one real Claude Code agent: the screen shows the code of that agent, and permission requests and orders belong to that agent. The team file keeps one place for the session of each person. One coordinator and up to four workers in an office, and one head coordinator in your room. "Automatic" gives everybody a look, or you choose hair and clothes.
+   Give a photo of a person, height and weight, and a sentence like "bigger eyes, thick eyebrows": the drawing tries to look like that person, in the style of the game. Your sentence is more important than the photo. The photo stays on this computer. Claude must look at the photo for this, so it works after the connection to Claude Code, and the app asks before it sends the photo.
 5. **Work.** Call a worker and give a task. Permission requests and questions show all details.
 6. **Morning meeting, waiting line, room light.** The manager tells what happened. People who need you wait in a line. The light of a room shows its state.
 7. **Rules on the wall.** The lobby board shows your general rules (your own `CLAUDE.md`), the office board shows the rules of the project, and sticky notes show the rules for one agent.
@@ -31,6 +32,7 @@ One project office and the room of the Patron, with two people. We build other r
 9. **Free time.** An agent without work goes to the lobby at random times, sits and drinks tea. After a longer time without work it goes to the terrace for tea and a cigarette. All tea is in thin Turkish tea glasses.
 10. **The slap.** A slap with a good animation. If the agent who slaps has no work, nobody can call it or give it new work for one minute. If it has work, the work goes on. Real work never stops because of the game.
 11. Close the app, open it the next day, go on.
+12. **Two languages.** Turkish and English for menus, questions, signs and speech. The names and rules that you write stay as they are.
 
 Later: a shelf for finished work, a "do not disturb" sign, a file in the hand of the person who asks, a knock on the door, a red light at the desk after an error, sounds, moving furniture, answers for sessions from other places, your own VRM character.
 

@@ -1,37 +1,46 @@
-// Who comes to the Patron, and how. Good news walks. A permission request runs.
+// Who goes where. Good news walks to the Patron. A permission request runs. An order goes from person to person.
 import { findWay } from './walk.js';
 const turnTo = (from, to, k) => { let d = (to - from) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return from + d * k };
 
+const eyeOf = p => p.group.position.clone().setY(1.5 * (p.size ?? 1));
+
 export class Staff {
-  constructor(card) { this.people = []; this.card = card; this.talking = null }
-  add(person, { name, job, seat, turn, busy = true }) { Object.assign(person, { name, job, seat, seatTurn: turn, busy, state: 'seat', way: [], step: 0, turn }); this.sit(person); this.people.push(person); return person }
-  sit(p) { p.group.position.set(p.seat.x, 0, p.seat.z); p.turn = p.seatTurn; p.group.rotation.y = p.turn; p.pose = p.busy ? 'type' : 'sit'; p.state = 'seat'; p.now = {}; if (p.next) { const news = p.next; p.next = null; this.send(p, news) } }
+  /** desk: where people stand in front of the Patron's desk: [first, second]. */
+  constructor(card, speak, desk) { this.people = []; this.card = card; this.speak = speak; this.desk = desk; this.talking = null }
+  add(person, { name, job, seat, busy = true }) { Object.assign(person, { name, job, seat, busy, state: 'seat', way: [], step: 0, turn: seat.turn, queue: 0, errands: [] }); this.sit(person); this.people.push(person); return person }
+  sit(p) { p.group.position.set(p.seat.x, 0, p.seat.z); p.turn = p.seat.turn; p.group.rotation.y = p.turn; p.pose = p.busy ? 'type' : 'sit'; p.state = 'seat'; p.now = {}; if (p.next) { const news = p.next; p.next = null; this.send(p, news) } else if (p.errands.length) this.begin(p) }
   calm(p) { Object.assign(p.mood, { smile: .3, worry: 0, brow: 0, ...p.look.mood }) }
   /** Goes to the desk from the place where the person stands now. */
   goToDesk(p) { p.state = 'back'; p.again = 0; p.way = []; p.wait = 0 }
-  remove(p) { this.people = this.people.filter(q => q !== p); if (this.talking === p) { this.talking = null; this.card(null) } }
-  /** news: { text, code, urgent, choices: [{ label, kind, answer }] } */
-  send(p, news) { if (p.state !== 'seat') return false; p.news = news; p.state = 'come'; p.way = []; p.again = 0; Object.assign(p.mood, news.urgent ? { smile: 0, worry: .9, brow: .5 } : { smile: .8, worry: 0, brow: .3 }); return true }
-  answer(p, choice) { p.talking = false; p.pose = 'stand'; p.busy = choice.busy ?? p.busy; Object.assign(p.mood, choice.kind === 'no' ? { smile: 0, worry: .5, brow: 0 } : { smile: 1, worry: 0, brow: .3 }); this.talking = null; this.card(null); p.state = 'thanks'; p.wait = 1.1; choice.then?.() }
-  update(dt, boss) {
-    for (const p of this.people) {
+  remove(p) { this.people = this.people.filter(q => q !== p); if (this.talking === p) { this.talking = null; this.card(null) } for (const q of this.people) q.errands = q.errands.filter(e => e.to !== p) }
+  /** news: { text, code, urgent, choices: [{ label, kind, then }] }. News waits when the person is on the way. */
+  send(p, news) { if (p.state !== 'seat') { if (p.next || p.news && p.state !== 'back' && p.state !== 'errand') return false; p.next = news; return true } p.news = news; p.state = 'come'; p.way = []; p.again = 0; Object.assign(p.mood, news.urgent ? { smile: 0, worry: .9, brow: .5 } : { smile: .8, worry: 0, brow: .3 }); return true }
+  answer(p, choice) { p.talking = false; p.pose = 'stand'; p.busy = choice.busy ?? p.busy; Object.assign(p.mood, choice.kind === 'no' ? { smile: 0, worry: .5, brow: 0 } : { smile: 1, worry: 0, brow: .3 }); this.talking = null; this.card(null); p.state = 'thanks'; p.wait = 1.1; p.news = null; choice.then?.() }
+  /** Go to another person, say something, then go on. errand: { to, text, then } */
+  errand(p, list) { p.errands.push(...list); if (p.state === 'seat') this.begin(p) }
+  begin(p) { p.state = 'errand'; p.way = []; p.again = 0; p.wait = 0; p.telling = false; Object.assign(p.mood, { smile: .4, worry: 0, brow: .2 }) }
+  walk(p, goal, speed, dt, last) {
+    const at = p.group.position; p.again -= dt; if (p.again <= 0) { p.way = findWay(at, goal).slice(1); if (last) p.way.push(goal); p.again = last ? 99 : .6 } let next = p.way[0]; if (!next) return false;
+    const nx = next.x - at.x, nz = next.z - at.z, d = Math.hypot(nx, nz), go = Math.min(d, speed * dt); if (d < .04) p.way.shift(); else { at.x += nx / d * go; at.z += nz / d * go; p.turn = turnTo(p.turn, Math.atan2(nx, nz), 1 - Math.exp(-dt * 9)) } p.pose = speed > 2 ? 'run' : 'walk'; p.step += dt * speed * Math.PI / (speed > 2 ? 1.2 : .7); return true;
+  }
+  /** boss: { x, z, eye, seated }. `seen(person)` says if the person is on the screen. */
+  update(dt, boss, seen = () => true) {
+    for (const p of [...this.people]) {
       const at = p.group.position, dx = boss.x - at.x, dz = boss.z - at.z, far = Math.hypot(dx, dz); let watch = null;
-      if (p.state === 'come' || p.state === 'back') {
-        const home = p.state === 'back', fast = !home && p.news.urgent, speed = fast ? 3.5 : 1.35, stop = boss.seated ? .12 : 1.3 + p.queue * .75; p.queue = this.talking && this.talking !== p ? 1 : 0; const goal = home ? p.seat : boss.seated ? { x: p.queue ? -1.05 : .1, z: 1.95 } : boss;
-        p.again -= dt; if (p.again <= 0) { p.way = findWay(at, goal).slice(1); if (home) p.way.push(p.seat); p.again = home ? 99 : .5 }
-        const left = Math.hypot(goal.x - at.x, goal.z - at.z), next = p.way[0];
-        if (!home && (boss.seated ? left < .22 || !next : left < stop || !next) && far < 4) { p.pose = 'stand'; p.state = 'arrive'; p.wait = .25 }
-        else if (home && !next) { this.sit(p); this.calm(p) }
-        else if (next) { const nx = next.x - at.x, nz = next.z - at.z, d = Math.hypot(nx, nz), go = Math.min(d, speed * dt); if (d < .04) p.way.shift(); else { at.x += nx / d * go; at.z += nz / d * go; p.turn = turnTo(p.turn, Math.atan2(nx, nz), 1 - Math.exp(-dt * 9)) } p.pose = fast ? 'run' : 'walk'; p.step += dt * speed * Math.PI / (fast ? 1.2 : .7) }
-        if (!home) watch = boss.eye;
+      if (p.state === 'come') {
+        p.queue = this.talking && this.talking !== p ? 1 : 0; const goal = boss.seated ? this.desk[p.queue] : boss, left = Math.hypot(goal.x - at.x, goal.z - at.z), stop = boss.seated ? .22 : 1.3 + p.queue * .75;
+        if ((left < stop || (!p.way.length && p.again > 0)) && far < 4.5) { p.pose = 'stand'; p.state = 'arrive'; p.wait = .25 } else this.walk(p, goal, p.news.urgent ? 3.5 : 1.35, dt); watch = boss.eye;
+      } else if (p.state === 'back') { if (!this.walk(p, p.seat, 1.35, dt, true)) { this.sit(p); if (p.state === 'seat') this.calm(p) } }
+      else if (p.state === 'errand') {
+        const e = p.errands[0], q = e?.to; if (!e) this.goToDesk(p); else if (!p.telling) { const place = q.group.position, left = Math.hypot(place.x - at.x, place.z - at.z); if (left < 1.05 || !this.walk(p, place, 1.55, dt) && p.again > 0) { p.telling = true; p.pose = 'explain'; p.talking = true; p.wait = 1.4 + e.text.length * .045; this.speak(p, q, e.text, p.wait) } }
+        else { const place = q.group.position; p.turn = turnTo(p.turn, Math.atan2(place.x - at.x, place.z - at.z), 1 - Math.exp(-dt * 6)); watch = eyeOf(q); q.listen = p; p.wait -= dt; if (p.wait <= 0) { p.telling = false; p.talking = false; p.pose = 'stand'; q.listen = null; p.errands.shift(); p.again = 0; p.way = []; e.then?.(); if (!p.errands.length) this.goToDesk(p) } }
       } else if (p.state === 'arrive' || p.state === 'talk' || p.state === 'thanks') {
         watch = boss.eye; p.turn = turnTo(p.turn, Math.atan2(dx, dz), 1 - Math.exp(-dt * 6)); p.wait -= dt;
         if (p.state === 'arrive' && p.wait <= 0 && !this.talking) { this.talking = p; p.state = 'talk'; p.pose = p.news.urgent ? 'ask' : 'explain'; p.talking = true; p.speak = 1 + p.news.text.length * .045; this.card(p, p.news) }
         if (p.state === 'talk') { p.speak -= dt; if (p.speak < 0) p.talking = false; if (far > 3.2 && !boss.seated) { p.state = 'come'; p.again = 0; this.talking = null; p.talking = false; this.card(null) } }
-        if (p.state === 'thanks' && p.wait <= 0) { p.state = 'back'; p.again = 0; p.way = [] }
-      } else if (far < 1.9) watch = boss.eye;
-      p.group.rotation.y = p.turn; p.update(dt, watch);
+        if (p.state === 'thanks' && p.wait <= 0) { if (p.errands.length) this.begin(p); else this.goToDesk(p) }
+      } else { if (p.listen) watch = eyeOf(p.listen); else if (far < 1.9 || p.near && far < 4.2) watch = boss.eye }
+      p.group.rotation.y = p.turn; if (seen(p)) p.update(dt, watch); else p.time += dt;
     }
   }
-  get moving() { return this.people.some(p => p.state !== 'seat') }
 }

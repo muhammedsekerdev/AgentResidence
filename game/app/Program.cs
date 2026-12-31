@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
@@ -92,7 +93,7 @@ sealed class MainWindow : Form
         Stream? body = null;
         var path = address.StartsWith(Home) ? Uri.UnescapeDataString(new Uri(address).AbsolutePath.TrimStart('/')) : "";
         if (path.Length > 0 && !path.Contains(".."))
-            body = path == "data/team.json" ? (File.Exists(TeamFile) ? new MemoryStream(File.ReadAllBytes(TeamFile)) : null)
+            body = path.StartsWith("data/") ? OwnFile(path[5..])
                 : options.WebFolder is { } folder && !path.StartsWith("three/") && File.Exists(Path.Combine(folder, path))
                 ? new MemoryStream(File.ReadAllBytes(Path.Combine(folder, path)))
                 : Assembly.GetExecutingAssembly().GetManifestResourceStream("web/" + path);
@@ -121,6 +122,15 @@ sealed class MainWindow : Form
         await OpenAsync();
     }
 
+    /// <summary>Files that the game made on this computer: the team, and the light of the rooms.</summary>
+    MemoryStream? OwnFile(string name)
+    {
+        var file = name == "team.json" ? TeamFile : LightFile(name);
+        return file is not null && File.Exists(file) ? new MemoryStream(File.ReadAllBytes(file)) : null;
+    }
+
+    string? LightFile(string name) => Regex.IsMatch(name, "^light/[a-z0-9-]+\\.(webp|bin)$") ? Path.Combine(Folder, name) : null;
+
     /// <summary>The people stay on this computer. The file before this one is kept too.</summary>
     void SaveTeam(string json)
     {
@@ -132,11 +142,29 @@ sealed class MainWindow : Form
     }
 
     /// <summary>In shot mode the page says when a picture is ready, and when the test is over.</summary>
+    Project? AskFolder()
+    {
+        using var dialog = new FolderBrowserDialog { Description = "Projenin klasörünü seç", UseDescriptionForTitle = true };
+        return dialog.ShowDialog(this) == DialogResult.OK ? Projects.Read(dialog.SelectedPath) : null;
+    }
+
     async Task HearAsync(string json)
     {
         var message = JsonDocument.Parse(json).RootElement;
         if (message.GetProperty("type").GetString() == "limit") { BeginInvoke(async () => await ChangeLimitAsync()); return; }
         if (message.GetProperty("type").GetString() == "save") { SaveTeam(message.GetProperty("data").GetString()!); return; }
+        if (message.GetProperty("type").GetString() == "light" && LightFile("light/" + message.GetProperty("name").GetString()) is { } light)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(light)!);
+            File.WriteAllBytes(light, message.GetProperty("data").GetBytesFromBase64());
+            return;
+        }
+        if (message.GetProperty("type").GetString() is "projects" or "folder")
+        {
+            object? found = message.GetProperty("type").GetString() == "projects" ? await Task.Run(Projects.List) : AskFolder();
+            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { reply = message.GetProperty("reply").GetInt32(), data = found }));
+            return;
+        }
         if (options.ShotFolder is not { } folder) return;
         switch (message.GetProperty("type").GetString())
         {

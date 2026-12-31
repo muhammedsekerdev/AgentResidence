@@ -82,13 +82,14 @@ function boxTree(P) {
 }
 
 const rest = ms => new Promise(r => setTimeout(r, ms));
-export const PROBES = { from: [-5.25, .25, -7.75], step: .5, size: [22, 6, 28] }, SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+/** The places in the air of one room where the light for people is measured. */
+export const probesOf = ({ min, max }) => ({ from: [min.x + .25, .25, min.z + .25], step: .5, size: [Math.ceil((max.x - min.x) * 2), 6, Math.ceil((max.z - min.z) * 2)] }), SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 /** Finds the place in the room of every point of the light picture. */
 function places(atlas) {
   const S = atlas.size, where = new Float32Array(S * S * 8), sure = new Uint8Array(S * S); // 0 empty, 1 border, 2 inside
-  for (const { g } of atlas.parts) {
-    const P = g.attributes.position.array, N = g.attributes.normal.array, L = g.attributes.uv1.array, I = g.index.array;
+  for (const { P, N, L, I, stub } of atlas.parts) {
+    if (stub) continue;
     for (let t = 0; t < I.length; t += 3) {
       const [a, b, c] = [I[t], I[t + 1], I[t + 2]], ax = L[a * 2] * S, ay = L[a * 2 + 1] * S, bx = L[b * 2] * S, by = L[b * 2 + 1] * S, cx = L[c * 2] * S, cy = L[c * 2 + 1] * S, det = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), u = [0, 1, 2].map(q => P[b * 3 + q] - P[a * 3 + q]), w = [0, 1, 2].map(q => P[c * 3 + q] - P[a * 3 + q]);
       let fx = u[1] * w[2] - u[2] * w[1], fy = u[2] * w[0] - u[0] * w[2], fz = u[0] * w[1] - u[1] * w[0]; const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
@@ -104,22 +105,29 @@ function places(atlas) {
   return { where, sure };
 }
 
-/** times: { name: { sun: { way, color, soft }, sky, outside: Float32Array, lamps: [{ box, color, power, down }] } } */
-export async function bake(atlas, looks, times, { rays = 96, say = () => {}, gentle = 4 } = {}) {
+/** Runs in the background, so you can go on playing. */
+export const bake = (atlas, looks, times, { say = () => {}, step = () => {}, ...how }) => new Promise((done, stop) => { const w = new Worker(new URL('./bake.js', import.meta.url), { type: 'module' }); w.onmessage = ({ data }) => { if (data.say) say(data.say); if (data.step) step(data.step); if (data.out) { w.terminate(); done(data.out) } if (data.failed) { w.terminate(); stop(Error(data.failed)) } }; w.onerror = e => stop(Error(e.message)); w.postMessage({ atlas, looks, times, how }) });
+if (typeof WorkerGlobalScope !== 'undefined') onmessage = async ({ data: { atlas, looks, times, how } }) => { try { const out = await work(atlas, looks, times, { ...how, say: say => postMessage({ say }), step: step => postMessage({ step }) }); postMessage({ out }, Object.values(out).flatMap(o => [o.picture, o.probes.buffer, ...(o.file ? [o.file.buffer] : [])])) } catch (e) { postMessage({ failed: e.stack ?? String(e) }) } };
+
+/**
+ * atlas: { size, density, parts: [{ name, P, N, L, C, I, stub }] }. A "stub" is a thing of the next room: it stops light, but it gets no light here.
+ * times: { name: { sun: { way, color, soft }, sky, outside: Float32Array, lamps: [{ min, max, color, power, down }] } }
+ */
+async function work(atlas, looks, times, { rays = 96, say, step, gentle = 4, probes: grid, range, keep }) {
   let start = performance.now(); const S = atlas.size, { where, sure } = places(atlas), P = [], tone = [], both = [];
-  for (const { g, name } of atlas.parts) { const look = looks[name], p = g.attributes.position.array, c = g.attributes.color.array, I = g.index.array; for (let t = 0; t < I.length; t += 3) { for (let k = 0; k < 3; k++) { const v = I[t + k] * 3; P.push(p[v], p[v + 1], p[v + 2]) } const v = I[t] * 3; tone.push([0, 1, 2].reduce((sum, q) => sum | Math.round(Math.min(.92, c[v + q] * look.average[q] * (look.metal ? .8 : 1)) * 255) << q * 8, 0)); both.push(name === 'leaf' || name === 'mesh' ? 1 : 0) } }
+  for (const { P: p, C: c, I, name } of atlas.parts) { const look = looks[name]; for (let t = 0; t < I.length; t += 3) { for (let k = 0; k < 3; k++) { const v = I[t + k] * 3; P.push(p[v], p[v + 1], p[v + 2]) } const v = I[t] * 3; tone.push([0, 1, 2].reduce((sum, q) => sum | Math.round(Math.min(.92, c[v + q] * look.average[q] * (look.metal ? .8 : 1)) * 255) << q * 8, 0)); both.push(name === 'leaf' || name === 'mesh' ? 1 : 0) } }
   const { nodes, order } = boxTree(P), tris = new Float32Array(order.length * 12), bits = new Uint32Array(tris.buffer);
   order.forEach((t, i) => { const o = t * 9; tris.set([P[o], P[o + 1], P[o + 2], 0, P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2], 0, P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2], both[t]], i * 12); bits[i * 12 + 3] = tone[t] });
-  const used = []; for (let i = 0; i < S * S; i++) if (sure[i]) used.push(i); const [nx, ny, nz] = PROBES.size, air = nx * ny * nz * 6, all = used.length + air, points = new Float32Array(all * 8); used.forEach((i, k) => points.set(where.subarray(i * 8, i * 8 + 8), k * 8));
-  { let k = used.length; for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) for (const s of SIDES) points.set([PROBES.from[0] + x * PROBES.step, PROBES.from[1] + y * PROBES.step, PROBES.from[2] + z * PROBES.step, 0, ...s, 0], k++ * 8) }
+  const used = []; for (let i = 0; i < S * S; i++) if (sure[i]) used.push(i); const [nx, ny, nz] = grid.size, air = nx * ny * nz * 6, all = used.length + air, points = new Float32Array(all * 8); used.forEach((i, k) => points.set(where.subarray(i * 8, i * 8 + 8), k * 8));
+  { let k = used.length; for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) for (const s of SIDES) points.set([grid.from[0] + x * grid.step, grid.from[1] + y * grid.step, grid.from[2] + z * grid.step, 0, ...s, 0], k++ * 8) }
   say(`bake: ${order.length} triangles, ${used.length} points, ${atlas.density.toFixed(1)} per metre, prepared in ${Math.round(performance.now() - start)} ms`);
   const card = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), device = await card.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: card.limits.maxStorageBufferBindingSize, maxBufferSize: card.limits.maxBufferSize } }), { STORAGE, COPY_DST, COPY_SRC, UNIFORM, MAP_READ } = GPUBufferUsage; let failed = null; device.onuncapturederror = e => { failed ??= e.error.message };
   const buffer = (data, usage = STORAGE | COPY_DST) => { const b = device.createBuffer({ size: Math.max(64, data.byteLength), usage }); device.queue.writeBuffer(b, 0, data); return b }, empty = (size, usage) => device.createBuffer({ size, usage });
   const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: SHADER }), entryPoint: 'main' } }), still = [buffer(nodes), buffer(tris), buffer(points)], setup = empty(64, UNIFORM | COPY_DST), out = {};
   for (const [name, t] of Object.entries(times)) {
-    start = performance.now(); const total = t.lamps.reduce((s, l) => s + l.power, 0), L = new Float32Array(Math.max(1, t.lamps.length) * 12); let so = 0; t.lamps.forEach((l, i) => { so += l.power / total; const m = l.box.min.clone().add(l.box.max).multiplyScalar(.5), s = l.box.max.clone().sub(l.box.min); L.set([m.x, m.y, m.z, so, s.x, s.y, s.z, l.down, ...l.color, l.power], i * 12) });
+    start = performance.now(); const total = t.lamps.reduce((s, l) => s + l.power, 0), L = new Float32Array(Math.max(1, t.lamps.length) * 12); let so = 0; t.lamps.forEach((l, i) => { so += l.power / total; const m = l.min.map((v, q) => (v + l.max[q]) / 2), s = l.max.map((v, q) => v - l.min[q]); L.set([...m, so, ...s, l.down, ...l.color, l.power], i * 12) });
     const sum = empty(all * 16, STORAGE | COPY_SRC), bad = empty(all * 4, STORAGE | COPY_SRC), group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [...still, sum, bad, buffer(L), buffer(t.outside), setup].map((b, binding) => ({ binding, resource: { buffer: b } })) });
-    const PART = 64 * 4096; for (let turn = 0; turn < rays; turn++) { for (let first = 0; first < all; first += PART) { const many = Math.min(PART, all - first), u = new ArrayBuffer(64), ui = new Uint32Array(u), uf = new Float32Array(u); ui.set([first, many, turn, t.lamps.length]); uf.set([...t.sun.way, t.sun.soft, ...t.sun.color, 0, ...t.sky, 0], 4); device.queue.writeBuffer(setup, 0, u); const e = device.createCommandEncoder(), pass = e.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.dispatchWorkgroups(Math.ceil(many / 64)); pass.end(); device.queue.submit([e.finish()]); } await device.queue.onSubmittedWorkDone(); if (failed) throw Error(failed); if (gentle) await rest(gentle) }
+    const PART = 64 * 4096; for (let turn = 0; turn < rays; turn++) { for (let first = 0; first < all; first += PART) { const many = Math.min(PART, all - first), u = new ArrayBuffer(64), ui = new Uint32Array(u), uf = new Float32Array(u); ui.set([first, many, turn, t.lamps.length]); uf.set([...t.sun.way, t.sun.soft, ...t.sun.color, 0, ...t.sky, 0], 4); device.queue.writeBuffer(setup, 0, u); const e = device.createCommandEncoder(), pass = e.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.dispatchWorkgroups(Math.ceil(many / 64)); pass.end(); device.queue.submit([e.finish()]); } await device.queue.onSubmittedWorkDone(); if (failed) throw Error(failed); step((Object.keys(times).indexOf(name) + (turn + 1) / rays * .7) / Object.keys(times).length); if (gentle) await rest(gentle) }
     const read = async (from, size, Type) => { const b = empty(size, MAP_READ | COPY_DST), e = device.createCommandEncoder(); e.copyBufferToBuffer(from, 0, b, 0, size); device.queue.submit([e.finish()]); await b.mapAsync(1); return new Type(b.getMappedRange().slice(0)) }, got = await read(sum, all * 16, Float32Array), wrong = await read(bad, all * 4, Uint32Array); for (let i = 0; i < got.length; i++) got[i] /= rays; sum.destroy(); bad.destroy();
     let soft = new Float32Array(S * S * 4); const state = new Uint8Array(S * S); used.forEach((i, k) => { soft.set(got.subarray(k * 4, k * 4 + 4), i * 4); state[i] = wrong[k] > rays * .3 ? 0 : 2 });
     // less noise: mix with neighbours on the same surface
@@ -127,7 +135,9 @@ export async function bake(atlas, looks, times, { rays = 96, say = () => {}, gen
     for (let i = 0; i < S * S; i++) if (state[i]) for (let q = 0; q < 3; q++) soft[i * 4 + q] += soft[i * 4 + 3] * t.sun.color[q];
     for (let round = 0; round < 4; round++) { const now = state.slice(); for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const i = y * S + x; if (now[i]) continue; let n = 0, r = 0, g = 0, b = 0; for (const j of [i - 1, i + 1, i - S, i + S, i - S - 1, i - S + 1, i + S - 1, i + S + 1]) if (now[j]) { n++; r += soft[j * 4]; g += soft[j * 4 + 1]; b += soft[j * 4 + 2] } if (n) { soft[i * 4] = r / n; soft[i * 4 + 1] = g / n; soft[i * 4 + 2] = b / n; state[i] = 1 } } }
     const probes = new Float32Array(air * 4); for (let k = 0; k < air; k++) { const o = (used.length + k) * 4; for (let q = 0; q < 3; q++) probes[k * 4 + q] = got[o + q] + got[o + 3] * t.sun.color[q]; probes[k * 4 + 3] = wrong[used.length + k] > rays * .3 ? 0 : 1 }
-    out[name] = { light: soft, probes }; say(`bake ${name}: ${Math.round(performance.now() - start)} ms`);
+    // the picture is made here too, so the game does not wait for it
+    const code = v => Math.round(Math.sqrt(Math.min(1, Math.max(0, v) / range)) * 255), canvas = new OffscreenCanvas(S, S), pixels = new ImageData(S, S); for (let i = 0; i < S * S; i++) { for (let q = 0; q < 3; q++) pixels.data[i * 4 + q] = code(soft[i * 4 + q]); pixels.data[i * 4 + 3] = 255 } canvas.getContext('2d').putImageData(pixels, 0, 0); const coded = new Uint8Array(probes.length).map((_, i) => i % 4 === 3 ? probes[i] * 255 : code(probes[i]));
+    out[name] = { probes: coded, file: keep && new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 1 })).arrayBuffer()), picture: await createImageBitmap(pixels, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) }; say(`bake ${name}: ${Math.round(performance.now() - start)} ms`);
   }
   device.destroy(); return out;
 }
