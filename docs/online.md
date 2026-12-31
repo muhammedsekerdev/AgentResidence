@@ -23,7 +23,7 @@ The page of the game cannot reach the internet. Only one class in the program do
 | `hello` | version, your name, company name, your look, door open or locked, jokes yes or no, invitation code, a random secret, the numbers of people you blocked | The server. Others get your name, company, look and jokes yes or no |
 | `move` | x, y, z, turn, pose. The server knows the place | People in the same place |
 | `go` | which floor | The server, the owner of the floor |
-| `plan` | for each office: place, topic, color, floor. For each worker: desk, look. For each thing that you placed: kind, place, turn, color | Only a visitor that you let in |
+| `plan` | for each office: place, topic, color, floor, number of desks if it is a big one (up to 11 for workers). For each worker: desk, look. For each thing that you placed: kind, place, turn, color | Only a visitor that you let in |
 | `crew` | for each worker: a number, x, z, turn, pose | Only visitors on your floor |
 | `answer`, `door`, `kick`, `block`, `mute`, `jokes`, `slap` | the number of a person, yes or no | The server, and that person if it must know |
 | voice | small pieces of sound, only while you hold C | People near you in the same place |
@@ -48,6 +48,7 @@ dotnet build test/online.cs -o build/online
 build/online/online.exe rules
 build/online/online.exe words web/src
 build/online/online.exe tap 47630 wire.txt        (keep it open, then start two games)
+app/.../AgentResidence.exe --shot c --query "check=online&online=big"        (offices with 4, 8 and 11 desks for a visitor)
 app/.../AgentResidence.exe --shot a --home a --query "check=online&online=host&voice&server=127.0.0.1:47630"
 app/.../AgentResidence.exe --shot b --home b --query "check=online&online=guest&voice&server=127.0.0.1:47630"
 build/online/online.exe wire wire.txt GIZLI
