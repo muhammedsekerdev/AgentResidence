@@ -2,6 +2,13 @@
 import { heard } from './sounds.js';
 import { BREAK } from './slap.js';
 
+/** A copy of a real team file opens as it is: put it as team.json into the --shot folder, then check=same&saved&agents with the pretend claude. It writes no names, only numbers. */
+export async function same({ game, say, run, nap }) {
+  const { crew, floor, team, you } = game, { staff } = crew, box = document.getElementById('maker'), card = document.getElementById('card'); let asked = 0, cards = 0; const turn = async () => { run(.5, null, 1 / 20); if (!box.hidden || crew.maker.open) asked++; if (!card.hidden) cards++; await nap(45) }, wait = async (test, seconds) => { for (let i = 0; i < seconds * 20; i++) { if (test()) return true; await turn() } return false }, people = team.people.filter(r => r.active && r.role !== 'patron');
+  say(await wait(() => floor.offices.size === team.projects.length && !crew.building && !crew.line.length && !crew.out && staff.people.length === people.length && staff.people.every(p => p.state === 'seat' || p.news), 90), `${floor.offices.size} of ${team.projects.length} offices are open, ${staff.people.length} of ${people.length} people are there`); for (let i = 0; i < 60; i++) await turn();
+  say(!asked, `no form comes (${asked})`); game.note(`   a card was on the screen ${cards} times`); say(crew.link.sent === 0, 'nothing went to an agent'); say(!floor.closed.size, 'no office is closed'); say(people.every(r => { const p = crew.personOf(r), seat = crew.roomOf(r)?.seats[crew.deskOf(r)]; return p && seat && Math.hypot(p.seat.x - seat.x, p.seat.z - seat.z) < .01 }), 'everybody has the own desk'); say(new Set(people.map(r => `${r.project} ${crew.deskOf(r)}`)).size === people.length, 'no desk is taken twice'); say(team.projects.filter(p => p.design).every(p => floor.offices.get(p.id).design === p.design), 'the drawn offices have their design'); team.save(); await nap(800);
+}
+
 /** A picture of exactly this moment. */
 export const snapper = (game, run) => async name => { document.body.classList.add('busy'); game.dry = false; run(.001, null, .001); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); game.dry = true; const heard = new Promise(done => game.host.addEventListener('message', done, { once: true })); game.tell({ type: 'shot', name }); await Promise.race([heard, new Promise(r => setTimeout(r, 8000))]); document.body.classList.remove('busy') };
 

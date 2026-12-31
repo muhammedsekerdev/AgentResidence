@@ -30,7 +30,7 @@ export class Gadgets {
   // ---------- every agent and what it does ----------
   agents() {
     const { team, crew } = this.game, { link } = crew, state = r => { const p = crew.personOf(r); if (!p) return ['wait', T('Hazırlanıyor')]; if (p.news?.urgent || p.mail.some(n => n.urgent)) return ['ask', T('Seni bekliyor')]; if (link.busy(r)) return ['on', T('Çalışıyor')]; if (r.agent?.tasks?.length) return ['wait', T('Ekibini bekliyor')]; if (p.news || p.mail.length || link.reports.has(r)) return ['ask', T('Haberi var')]; return ['', T('Boşta')] };
-    const row = r => { const [kind, text] = state(r); return { record: r, kind, text, now: link.busy(r) ? r.agent.now.text : r.agent?.last ?? '' } }, groups = [{ name: T('Rezidans'), rows: [team.chief].filter(Boolean).map(row) }, ...team.projects.map(q => ({ name: q.name, rows: [team.managerOf(q), ...team.workersOf(q)].filter(Boolean).map(row) }))]; return groups.filter(g => g.rows.length);
+    const row = r => { const [kind, text] = state(r); return { record: r, kind, text, now: r.agent?.now?.text ?? r.agent?.last ?? '' } }, groups = [{ name: T('Rezidans'), rows: [team.chief].filter(Boolean).map(row) }, ...team.projects.map(q => ({ name: q.name, rows: [team.managerOf(q), ...team.workersOf(q)].filter(Boolean).map(row) }))]; return groups.filter(g => g.rows.length);
   }
   refresh() { this.old = true }
   redraw() {
