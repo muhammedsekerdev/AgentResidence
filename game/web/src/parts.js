@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 let seed = 7;
-export const setSeed = value => { seed = value };
+export const setSeed = value => { seed = value }, seedNow = () => seed;
 export const random = (from = 0, to = 1) => { seed = (seed * 16807) % 2147483647; return from + (to - from) * (seed - 1) / 2147483646 };
 export const pick = list => list[Math.floor(random(0, list.length - 1e-6))];
 
