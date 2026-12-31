@@ -1,0 +1,9 @@
+{
+  "name": "agent-residence-web",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}

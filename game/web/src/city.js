@@ -1,0 +1,50 @@
+// The town outside: towers with real windows, streets, and a painted sky with clouds.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { random, setSeed, pick } from './parts.js';
+import { sky as skyLook, town } from './shade.js';
+
+const FLOOR = -62; // our room is on the 18th floor
+
+function front(kind) {
+  const day = document.createElement('canvas'), night = document.createElement('canvas'); for (const c of [day, night]) { c.width = 256; c.height = 512 } const a = day.getContext('2d'), b = night.getContext('2d');
+  a.fillStyle = ['#c9c1b6', '#9fb0b8', '#b98f78', '#e0dbd2'][kind]; a.fillRect(0, 0, 256, 512); b.fillStyle = '#000'; b.fillRect(0, 0, 256, 512); const cols = [8, 16, 8, 10][kind], rows = 16, w = 256 / cols, h = 512 / rows;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const pad = kind === 1 ? 1 : w * .17, X = x * w + pad, Y = y * h + h * (kind === 1 ? .12 : .24), W = w - pad * 2, H = h * (kind === 1 ? .76 : .56), g = a.createLinearGradient(0, Y, 0, Y + H), shade = random(-14, 14);
+    g.addColorStop(0, `rgb(${120 + shade},${160 + shade},${186 + shade})`); g.addColorStop(1, `rgb(${66 + shade},${94 + shade},${118 + shade})`); a.fillStyle = g; a.fillRect(X, Y, W, H); if (kind !== 1) { a.fillStyle = '#0002'; a.fillRect(X, Y, W, 3); a.fillStyle = '#fff5'; a.fillRect(X - 2, Y + H, W + 4, 2) }
+    if (random() < .42) { const c = pick([[255, 206, 138], [255, 224, 178], [255, 190, 110], [214, 230, 255]]), s = random(.35, 1); b.fillStyle = `rgb(${c.map(v => v * s | 0)})`; b.fillRect(X, Y, W, H); b.fillStyle = '#0006'; if (random() < .5) b.fillRect(X, Y, W * random(.2, .6), H) }
+  }
+  const make = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; return t };
+  return town(make(day), make(night));
+}
+
+function sky(stops, light, dark, sunAt, sunColor, seedValue) {
+  setSeed(seedValue); const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const p = c.getContext('2d'), g = p.createLinearGradient(0, 0, 0, H * .56); stops.forEach(([t, s]) => g.addColorStop(t, s)); p.fillStyle = g; p.fillRect(0, 0, W, H);
+  const glow = p.createRadialGradient(sunAt[0] * W, sunAt[1] * H, 0, sunAt[0] * W, sunAt[1] * H, 420); glow.addColorStop(0, sunColor); glow.addColorStop(1, 'transparent'); p.fillStyle = glow; p.fillRect(0, 0, W, H);
+  const puff = (x, y, r, color, alpha) => { const q = p.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(${color},${alpha})`); q.addColorStop(.55, `rgba(${color},${alpha * .7})`); q.addColorStop(1, `rgba(${color},0)`); p.fillStyle = q; for (const o of [-W, 0, W]) { p.setTransform(1, 0, 0, 1, o, 0); p.fillRect(x - r, y - r, r * 2, r * 2) } p.setTransform(1, 0, 0, 1, 0, 0) };
+  // tall summer clouds near the horizon
+  for (let i = 0; i < 15; i++) { const cx = random(0, W), base = H * random(.39, .485), w = random(90, 250), tall = w * random(.4, .85); for (let layer = 0; layer < 3; layer++) for (let n = 0; n < 46; n++) { const u = random(-1, 1), hump = Math.sqrt(1 - u * u) * (0.55 + .45 * Math.sin(u * 5 + i)), y = base - random(0, 1) * tall * hump; puff(cx + u * w + layer * 6, y + (2 - layer) * 11, random(15, 38) * (w / 190), layer === 2 ? light : layer === 1 ? light.split(',').map((v, q) => (+v * .6 + dark.split(',')[q] * .4) | 0).join() : dark, layer === 2 ? .34 : .3) } }
+  for (let i = 0; i < 40; i++) { const x = random(0, W), y = H * random(.08, .3); for (let n = 0; n < 12; n++) puff(x + n * 26 + random(-8, 8), y + Math.sin(n * .5 + i) * 7, random(18, 42), light, .045) }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+export function buildCity() {
+  setSeed(99); const group = new THREE.Group(), kinds = [0, 1, 2, 3].map(front), bins = [[], [], [], []];
+  const tower = (x, z, w, d, h, kind, tone) => {
+    const put = (W, H, D, X, Y, Z) => { const g = new THREE.BoxGeometry(W, H, D), uv = g.attributes.uv, n = g.attributes.normal; for (let i = 0; i < uv.count; i++) { const side = Math.abs(n.getX(i)) > .5 ? D : W; if (Math.abs(n.getY(i)) > .5) uv.setXY(i, .002, .003); else uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(side / 3.2)) / [8, 16, 8, 10][kind], uv.getY(i) * Math.round(H / 3.4) / 16) } g.translate(X, Y, Z); const c = new THREE.Color(tone), data = new Float32Array(uv.count * 3); for (let i = 0; i < uv.count; i++) data.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(data, 3)); bins[kind].push(g) };
+    put(w, h, d, x, FLOOR + h / 2, z); if (random() < .5) put(w * .6, 9, d * .6, x, FLOOR + h + 4.5, z); if (random() < .3) put(1, 16, 1, x, FLOOR + h + 14, z);
+  };
+  for (let gx = -17; gx <= 17; gx++) for (let gz = -17; gz <= 6; gz++) { const x = gx * 38 + random(-5, 5), z = gz * 38 + random(-5, 5), far = Math.hypot(x, z); if (far < 58 || random() < .1) continue; const near = far < 150, h = near ? random(24, 58) : random(28, 74) + (random() < .1 ? random(30, 90) : 0); tower(x, z, random(17, 29), random(17, 29), h, Math.floor(random(0, 3.99)), pick(['#ffffff', '#f2e8dc', '#dfe6ea', '#e8d8cc'])) }
+  bins.forEach((list, i) => group.add(new THREE.Mesh(mergeGeometries(list), kinds[i])));
+
+  const c = document.createElement('canvas'); c.width = c.height = 512; const p = c.getContext('2d'), n = document.createElement('canvas'); n.width = n.height = 512; const q = n.getContext('2d'); p.fillStyle = '#7f8c74'; p.fillRect(0, 0, 512, 512); q.fillRect(0, 0, 512, 512);
+  for (const [x, y, w, h] of [[0, 210, 512, 92], [210, 0, 92, 512]]) { p.fillStyle = '#b9b4ab'; p.fillRect(x - 6, y - 6, w + 12, h + 12); p.fillStyle = '#5d6066'; p.fillRect(x, y, w, h) } for (let i = 0; i < 90; i++) { p.fillStyle = pick(['#5f8a55', '#4c7748', '#75985f']); p.beginPath(); p.arc(random(0, 512), random(0, 512), random(8, 20), 0, 7); p.fill() } for (let i = 0; i < 26; i++) { const a = random(0, 512), s = random() < .5; q.fillStyle = s ? '#ffd9a0' : '#ff7a55'; q.fillRect(a, s ? 232 : 274, 8, 6); q.fillRect(s ? 232 : 274, a, 6, 8) } for (let i = 0; i < 8; i++) { q.fillStyle = '#ffc070'; q.beginPath(); q.arc(i * 64 + 10, 200, 7, 0, 7); q.arc(i * 64 + 10, 312, 7, 0, 7); q.fill() }
+  const maps = [c, n].map(x => { const t = new THREE.CanvasTexture(x); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t }), ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), town(...maps)); { const uv = ground.geometry.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) * 1600 / 38, uv.getY(i) * 1600 / 38); ground.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(1), 3)) } ground.rotation.x = -Math.PI / 2; ground.position.y = FLOOR; group.add(ground);
+
+  const skies = {
+    day: sky([[0, '#2f78c9'], [.45, '#6fb1e6'], [.8, '#b5dbf1'], [1, '#e6f1f3']], '255,255,255', '176,199,224', [.12, .24], 'rgba(255,250,225,.75)', 5),
+    evening: sky([[0, '#232a5c'], [.38, '#59498c'], [.66, '#c46a80'], [.86, '#f29c6b'], [1, '#ffd08a']], '255,186,140', '104,74,122', [.12, .47], 'rgba(255,214,140,.95)', 12),
+  };
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), skyLook(skies.day)); group.add(dome); group.traverse(o => { if (o.isMesh) { o.renderOrder = o.material.userData.order; o.frustumCulled = false; o.updateMatrix(); o.matrixAutoUpdate = false } });
+  return { group, set(time) { dome.material.userData.node.value = skies[time]; dome.material.userData.power.value = time === 'evening' ? .8 : .95 } };
+}

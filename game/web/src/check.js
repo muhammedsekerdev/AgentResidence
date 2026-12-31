@@ -1,0 +1,22 @@
+// Development only: `--query check` plays the game without a person and says what is wrong.
+import { findWay, solids } from './walk.js';
+
+export async function check({ staff, me, news, state, zoom, room, step, keys, frame, renderer, walking }, note) {
+  renderer.setAnimationLoop(null); let bad = 0; const say = (ok, text) => { if (!ok) bad++; note(`${ok ? 'ok  ' : 'BAD '} ${text}`) }, inside = (x, z, r = 0) => solids.some(([a, b, c, d]) => x > a - r && x < b + r && z > c - r && z < d + r);
+  const press = (code, type = 'keydown') => dispatchEvent(new KeyboardEvent(type, { code, bubbles: true })); let clock = performance.now(); const run = (seconds, each) => { for (let t = 0; t < seconds; t += 1 / 60) { clock += 1000 / 60; frame(clock); if (each?.(t) === false) return t } return seconds };
+  const card = () => !document.getElementById('card').hidden, [selin, deniz] = staff.people, random = (() => { let s = 5; return () => (s = s * 16807 % 2147483647) / 2147483647 })();
+
+  press('KeyW'); run(.2); say(walking(), 'W stands up and walks'); let touched = 0, far = 0; const visited = new Set(), stood = [];
+  for (let i = 0; i < 400; i++) { keys.clear(); keys.add(['KeyW', 'KeyW', 'KeyW', 'KeyA', 'KeyD', 'KeyS'][random() * 6 | 0]); if (random() < .5) keys.add('ShiftLeft'); me.turn = random() * 6.28; for (let t = 0; t < 45; t++) { step(1 / 45); if (inside(me.at.x, me.at.z)) touched++; far = Math.max(far, Math.abs(me.at.x), Math.abs(me.at.z)); visited.add(me.at.z > 0 ? 'Patron' : 'office') } if (i % 2) stood.push({ x: me.at.x, z: me.at.z }) } keys.clear();
+  say(!touched, `400 random walks never go into a wall or a desk (${touched})`); say(far < 8, 'nobody leaves the building'); say(visited.size === 2, 'the door between the rooms works');
+  let lost = 0, through = 0; const from = { x: -3.72, z: -2.35 }; for (const at of stood) { const way = findWay(from, at); const end = way.at(-1) ?? from; if (Math.hypot(end.x - at.x, end.z - at.z) > 1.8) { lost++; continue } for (let q = 2; q < way.length; q++) for (let k = 0; k <= 20; k++) if (inside(way[q - 1].x + (way[q].x - way[q - 1].x) * k / 20, way[q - 1].z + (way[q].z - way[q - 1].z) * k / 20)) { through++; break } }
+  say(!lost, `a worker finds a way to 200 places where you stood (${lost} lost)`); say(!through, `no way goes through furniture (${through})`);
+
+  const visit = (p, start) => { me.at.set(0, 0, 1.2); me.speed = 0; start(); let top = 0, x = p.group.position.x, z = p.group.position.z; const t = run(30, () => { const q = p.group.position; top = Math.max(top, Math.hypot(q.x - x, q.z - z) * 60); x = q.x; z = q.z; return !card() }); return { t, top, pose: p.pose } };
+  const good = visit(selin, news.done); say(card() && good.top < 1.6, `good news walks: ${good.top.toFixed(1)} m/s, here after ${good.t.toFixed(1)} s`); run(.6); await new Promise(r => setTimeout(r, 600)); press('Digit1'); run(.1); say(!card(), 'key 1 answers the card'); run(25); say(selin.state === 'seat', 'Selin goes back to the desk');
+  const urgent = visit(deniz, news.ask); say(card() && urgent.top > 3, `a permission request runs: ${urgent.top.toFixed(1)} m/s, here after ${urgent.t.toFixed(1)} s`); const buttons = [...document.querySelectorAll('#card button')].map(b => b.textContent); run(20); say(card() && deniz.state === 'talk', 'without an answer the request stays open'); say(buttons.length === 2, 'the request has yes and no: ' + buttons.join(' / ')); await new Promise(r => setTimeout(r, 600)); press('Digit2'); run(25); say(deniz.state === 'seat', 'Deniz goes back to the desk');
+  news.done(); news.ask(); run(12); say(!!staff.talking && [selin, deniz].filter(p => p.state === 'talk').length === 1, 'two people do not talk at the same time'); for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 600)); press('Digit1'); run(6) } run(25); say(selin.state === 'seat' && deniz.state === 'seat', 'both go back');
+
+  const s = room.works.deniz.mesh.position; me.at.set(s.x - .9, 0, s.z + .7); me.turn = Math.atan2(me.at.x - s.x, me.at.z - s.z); run(.5); say(zoom.near === room.works.deniz, 'near a big screen the zoom key is offered'); press('KeyF'); run(1); say(zoom.on === room.works.deniz, 'F looks closer'); press('Escape'); run(.2); say(!zoom.on, 'Escape goes back');
+  me.at.set(1.2, 0, 4); run(.2); press('KeyE'); run(1); say(!walking() && state.view === 'desk', 'E sits down at the desk'); note(bad ? `${bad} checks failed` : 'all checks passed'); return !bad;
+}

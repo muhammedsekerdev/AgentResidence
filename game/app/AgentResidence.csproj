@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <!-- dotnet publish makes one .exe with everything inside. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+  </ItemGroup>
+
+  <!-- The web files live inside the program. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\web\index.html" LogicalName="web/index.html" />
+    <EmbeddedResource Include="..\web\assets\*" LogicalName="web/assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\web\src\**\*" LogicalName="web/src/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\web\node_modules\three\build\three.core.js;..\web\node_modules\three\build\three.webgpu.js;..\web\node_modules\three\build\three.tsl.js;..\web\node_modules\three\build\three.nodes.js" LogicalName="web/three/build/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\web\node_modules\three\examples\jsm\**\*.js" LogicalName="web/three/addons/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

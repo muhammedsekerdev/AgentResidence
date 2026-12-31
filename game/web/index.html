@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>AgentResidence</title>
+<script type="importmap">{ "imports": { "three": "./three/build/three.webgpu.js", "three/webgpu": "./three/build/three.webgpu.js", "three/tsl": "./three/build/three.tsl.js", "three/addons/": "./three/addons/" } }</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #18161f; color: #fff8ec; font: 15px/1.4 "Segoe UI", system-ui, sans-serif }
+  canvas { display: block } #wait { position: fixed; inset: 0; display: grid; place-items: center; background: #18161f; transition: opacity .6s } .ready #wait { opacity: 0; pointer-events: none }
+  nav { position: fixed; right: 18px; top: 16px; display: flex; gap: 14px; flex-wrap: wrap; justify-content: end } nav div { display: flex; padding: 3px; border-radius: 12px; background: #1d1a26b8 }
+  nav .off, #card[hidden] { display: none } #card { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(600px, calc(100% - 36px)); padding: 18px 20px; border-radius: 18px; background: #fffaf1f2; color: #2a2433; box-shadow: 0 14px 44px #0006 } #card b { font-size: 14px; color: #a34d2b } #card p { margin: 4px 0 12px; font-size: 18px } #card pre { margin: 0 0 14px; padding: 11px 13px; border-radius: 10px; background: #efe6d8; font: 14px/1.5 Consolas, monospace; white-space: pre-wrap } #card div { display: flex; gap: 9px } #card button { color: #2a2433; background: #eadfce } #card button::before { content: attr(data-key); margin-right: 8px; opacity: .6 } #card .yes { background: #2f7f5b; color: #fff }
+  #rate { position: fixed; left: 18px; top: 16px; font: 600 15px Consolas, monospace; padding: 6px 11px; border-radius: 9px; background: #1d1a26d0 } #rate[hidden] { display: none }
+  #hint { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); font-weight: 600; padding: 9px 16px; border-radius: 12px; background: #1d1a26e6 } #hint[hidden] { display: none }
+  #help { position: fixed; left: 18px; bottom: 16px; font-size: 13px; color: #fff8ec; background: #1d1a26a8; padding: 6px 11px; border-radius: 9px }
+  button { font: inherit; font-weight: 600; color: #fff8ec; background: none; border: 0; border-radius: 9px; padding: 7px 12px; cursor: pointer } button[aria-pressed=true] { background: #fff8ec; color: #241f2e } button:focus-visible { outline: 3px solid #ffb070 }
+</style>
+<body>
+<div id="wait">Rezidans hazırlanıyor…</div>
+<div id="rate" hidden></div>
+<nav>
+  <div><button data-do="view:desk">Masam</button><button data-do="walk:1">Yürü</button><button data-do="view:above">Kuşbakışı</button></div>
+  <div><button data-do="time:day">Gündüz</button><button data-do="time:evening">Akşam</button></div>
+  <div><button data-do="quality:low">Düşük</button><button data-do="quality:medium">Orta</button><button data-do="quality:high">Yüksek</button></div>
+  <div><button data-do="rate:1">FPS</button><button data-do="limit:1">Sınırsız</button></div>
+  <div><button data-do="news:done">Örnek haber</button><button data-do="news:ask">Örnek izin</button></div>
+</nav>
+<section id="card" aria-live="polite" hidden></section>
+<div id="hint" hidden></div>
+<div id="help">W A S D yürü · Fare bak · Shift hızlan · E otur ya da kalk · 1 / 2 yanıtla</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
