@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentResidence look test</title>
+<!-- A look test, not the game. No library, no download, all people are made up. -->
+<style>
+  :root { --ink:#2f2a3d; --paper:#fffaf2; --accent:#e4683c; --ok:#2f8f63; }
+  * { box-sizing:border-box }
+  html,body { margin:0; height:100%; overflow:hidden; background:#cfe3ea; color:var(--ink); font:15px/1.45 "Segoe UI",system-ui,sans-serif }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:9px 14px; cursor:pointer; background:var(--paper); color:var(--ink) }
+  button:focus-visible { outline:3px solid var(--accent); outline-offset:2px }
+  button.main { background:var(--ink); color:#fff } button.yes { background:var(--ok); color:#fff }
+  #bar { position:fixed; left:16px; right:16px; top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  #bar strong { font-size:18px; margin-right:auto }
+  #tags>* { position:fixed; left:0; top:0; white-space:nowrap }
+  .room { pointer-events:none; font-weight:700; font-size:14px; background:var(--ink); color:#fff; border-radius:7px; padding:3px 10px }
+  .who { padding:3px 9px; font-size:12.5px; border-radius:99px; display:flex; gap:6px; align-items:center }
+  .who i { width:9px; height:9px; border-radius:50%; background:#9b95a8 }
+  .who.working i { background:var(--ok) } .who.waiting { background:#ffd35c } .who.waiting i { background:var(--accent) }
+  #talk { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); width:min(620px,calc(100% - 32px)); background:var(--paper); border-radius:16px; padding:16px 18px; box-shadow:0 8px 30px #2f2a3d33 }
+  #talk[hidden] { display:none }
+  #talk b { display:block; margin-bottom:4px } #talk p { margin:0 0 10px }
+  #talk pre { margin:0 0 12px; padding:10px 12px; background:#efe7da; border-radius:9px; white-space:pre-wrap; font:13px/1.5 Consolas,monospace }
+  #talk div { display:flex; gap:8px; flex-wrap:wrap }
+  #talk .no { background:#e9dfd0 }
+</style>
+<canvas id="view"></canvas>
+<div id="tags"></div>
+<div id="bar"><strong>AgentResidence</strong><button id="dress">Otomatik giydir</button><button id="sit" class="main">Masaya otur</button></div>
+<section id="talk" aria-live="polite" hidden></section>
+<script>
+const canvas = document.getElementById('view'), gl = canvas.getContext('webgl2', { antialias: true });
+const $ = id => document.getElementById(id);
+
+// ---------- small math ----------
+const mul = (a, b) => { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3]; return o };
+const move = (x, y, z) => [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1];
+const size = (x, y, z) => [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1];
+const turnY = a => { const c = Math.cos(a), s = Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1] };
+const turnX = a => { const c = Math.cos(a), s = Math.sin(a); return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1] };
+const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const unit = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l) };
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const look = (eye, at) => { const z = unit(sub(eye, at)), x = unit(cross([0,1,0], z)), y = cross(z, x); return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,eye),-dot(y,eye),-dot(z,eye),1] };
+const lens = (fov, ratio, n, f) => { const t = 1 / Math.tan(fov/2); return [t/ratio,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0] };
+const flat = (s, n, f) => [1/s,0,0,0, 0,1/s,0,0, 0,0,-2/(f-n),0, 0,0,-(f+n)/(f-n),1];
+const rgb = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2);
+
+// ---------- three shapes: box, soft (rounded box), ball ----------
+const grid = (nu, nv, point) => { const out = []; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const p = (a, b) => point(a / nu * 2 * Math.PI, b / nv * Math.PI - Math.PI / 2), a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), d = p(i, j + 1); out.push([a, d, c], [a, c, b]) } return out };
+const bend = (v, e) => Math.sign(v) * Math.abs(v) ** e;
+const ball = grid(12, 8, (u, v) => [Math.cos(v) * Math.cos(u) / 2, Math.sin(v) / 2, Math.cos(v) * Math.sin(u) / 2]);
+const soft = grid(16, 10, (u, v) => [bend(Math.cos(v), .35) * bend(Math.cos(u), .35) / 2, bend(Math.sin(v), .35) / 2, bend(Math.cos(v), .35) * bend(Math.sin(u), .35) / 2]);
+const box = []; for (let axis = 0; axis < 3; axis++) for (const s of [-.5, .5]) { const p = (a, b) => { const v = []; v[axis] = s; v[(axis+1)%3] = a; v[(axis+2)%3] = b; return v }, q = [p(-.5,-.5), p(.5,-.5), p(.5,.5), p(-.5,.5)]; if (s < 0) q.reverse(); box.push([q[0],q[1],q[2]], [q[0],q[2],q[3]]) }
+
+const shapes = {};
+for (const [name, tris] of Object.entries({ box, soft, ball })) {
+  const data = tris.flatMap(t => { let n = unit(cross(sub(t[1], t[0]), sub(t[2], t[0]))); if (dot(n, t[0]) + dot(n, t[1]) + dot(n, t[2]) < 0) n = n.map(v => -v); return t.flatMap(p => [...p, ...n]) });
+  const vao = gl.createVertexArray(), inst = gl.createBuffer(); gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12) }
+  gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+  for (let i = 0; i < 5; i++) { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, i < 4 ? 4 : 3, gl.FLOAT, false, 76, i * 16); gl.vertexAttribDivisor(2 + i, 1) }
+  shapes[name] = { vao, inst, count: data.length / 6, list: [] };
+}
+const put = (shape, parent, [x, y, z], [w, h, d], color, tilt = 0) => shapes[shape].list.push(...mul(mul(parent, tilt ? mul(move(x, y, z), turnX(tilt)) : move(x, y, z)), size(w, h, d)), ...color);
+
+// ---------- light and shadow ----------
+const program = (v, f) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const o = gl.createShader(t); gl.shaderSource(o, '#version 300 es\nprecision highp float;' + s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); gl.attachShader(p, o) } gl.linkProgram(p); return p };
+const head = 'layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in mat4 m; layout(location=6) in vec3 c; uniform mat4 cam, sun;';
+const paint = program(head + 'out vec3 N,C; out vec4 L; void main(){ vec4 w=m*vec4(p,1.); N=mat3(m)*(n/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))); C=c; L=sun*w; gl_Position=cam*w; }',
+  'in vec3 N,C; in vec4 L; out vec4 o; uniform highp sampler2DShadow map; uniform vec3 dir; void main(){ vec3 n=normalize(N); float d=max(dot(n,dir),0.); vec3 s=L.xyz*.5+.5; float k=0.; for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++) k+=texture(map,vec3(s.xy+vec2(x,y)/2048.,s.z-.0015)); k/=9.; vec3 l=mix(vec3(.42,.40,.50),vec3(.62,.68,.78),n.y*.5+.5)+vec3(1.,.86,.66)*d*k*.85; o=vec4(pow(min(C*l,1.),vec3(1./2.2)),1.); }');
+const shade = program(head + 'void main(){ gl_Position=sun*m*vec4(p,1.); }', 'void main(){}');
+const map = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, map); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048);
+for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+const shadow = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, shadow); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0);
+const sunDir = unit([-.55, 1, .5]), sun = mul(flat(14, 1, 50), look(sunDir.map(v => v * 25), [0, 0, 0]));
+gl.enable(gl.DEPTH_TEST);
+
+// ---------- the residence ----------
+const col = Object.fromEntries(Object.entries({ wood:'#d9a066', dark:'#8a5a3c', wall:'#f3ead9', screen:'#33374d', glow:'#8fe0d0', leaf:'#5aa469', pot:'#d9775b', skin1:'#f2c9a5', skin2:'#c98e62', skin3:'#8c5a3b', black:'#2a2533', white:'#fbf7ef', gold:'#e8b53c', hall:'#e3d5bd', yard:'#a9cf9b' }).map(([k, v]) => [k, rgb(v)]));
+const rooms = [
+  { name: 'Kitap Kulübü', x: -6.4, floor: rgb('#e9b9a0') },
+  { name: 'Hava Durumu', x: 0, floor: rgb('#a8cbd8') },
+  { name: 'Tarif Defteri', x: 6.4, floor: rgb('#c9c08a') },
+];
+const people = [
+  { name: 'Müdür Selin', room: 0, seat: 0, boss: true, state: 'working', job: 'Müdür' },
+  { name: 'Deniz', room: 0, seat: 1, state: 'idle', job: 'Tasarım' },
+  { name: 'Ece', room: 0, seat: 2, state: 'waiting', job: 'Test' },
+  { name: 'Müdür Kerem', room: 1, seat: 0, boss: true, state: 'idle', job: 'Müdür' },
+  { name: 'Mina', room: 1, seat: 1, state: 'working', job: 'Veri' },
+  { name: 'Müdür Aras', room: 2, seat: 0, boss: true, state: 'working', job: 'Müdür' },
+  { name: 'Lara', room: 2, seat: 1, state: 'working', job: 'Yazı' },
+  { name: 'Can', room: 2, seat: 2, state: 'idle', job: 'Arayüz' },
+];
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const shirts = ['#e4683c', '#3f7fb5', '#5aa469', '#b0579b', '#e8b53c', '#5b5fa8'].map(rgb), hairs = ['#3a2a24', '#7a4a2b', '#d9a441', '#b5482f', '#4a4a5c'].map(rgb);
+const dress = (p, i) => p.look = i == null ? { shirt: pick(shirts), hair: pick(hairs), skin: pick([col.skin1, col.skin2, col.skin3]), style: Math.floor(Math.random() * 4) } : { shirt: shirts[i % 6], hair: hairs[(i * 3) % 5], skin: [col.skin1, col.skin2, col.skin3][i % 3], style: i % 4 };
+people.forEach((p, i) => {
+  dress(p, i); const x = rooms[p.room].x + [0, -1.8, 1.8][p.seat], z = [-4.9, -2.9, -2.9][p.seat];
+  p.home = [x, z]; p.at = [x, z]; p.face = 0; p.path = []; p.phase = i * 1.7;
+});
+
+function desk(x, z, on, wide = 1.5) {
+  const m = move(x, 0, z);
+  put('soft', m, [0, .62, 0], [wide, .09, .75], col.wood);
+  for (const s of [-1, 1]) put('box', m, [s * (wide / 2 - .1), .3, 0], [.08, .6, .6], col.dark);
+  put('soft', m, [0, .95, .12], [.62, .42, .06], col.screen); put('box', m, [0, .72, .12], [.08, .16, .06], col.screen);
+  put('box', m, [0, .95, .085], [.54, .33, .02], on ? col.glow : col.black); put('soft', m, [0, .68, -.16], [.46, .03, .16], col.white);
+  put('soft', m, [wide / 2 - .22, .73, .1], [.12, .15, .12], col.pot);
+}
+function plant(x, z) { const m = move(x, 0, z); put('soft', m, [0, .18, 0], [.36, .36, .36], col.pot); for (const [a, b, c, s] of [[0, .72, 0, .6], [.16, .54, .1, .4], [-.15, .56, -.08, .42]]) put('ball', m, [a, b, c], [s, s * 1.1, s], col.leaf) }
+function building() {
+  const w = move(0, 0, 0);
+  put('soft', w, [0, -.45, .8], [24, .5, 18], col.yard); put('box', w, [0, -.12, .6], [19.8, .2, 14.4], col.hall);
+  for (const r of rooms) {
+    put('box', w, [r.x, .0, -3.7], [6.2, .06, 5.2], r.floor);
+    put('box', w, [r.x, .95, -6.35], [6.4, 1.9, .16], col.wall);
+    for (const s of [-1, 1]) { put('box', w, [r.x + s * 3.2, .45, -3.7], [.14, .9, 5.3], col.wall); put('box', w, [r.x + s * 2, .3, -1.05], [2.3, .6, .14], col.wall) }
+    put('box', w, [r.x - 1.7, 1.15, -6.24], [1.3, .75, .05], col.white); put('box', w, [r.x - 1.9, 1.25, -6.2], [.5, .1, .03], r.floor); put('box', w, [r.x - 1.7, 1.05, -6.2], [.9, .06, .03], col.glow);
+    plant(r.x + 2.6, -5.7);
+  }
+  put('box', w, [0, .0, 4.5], [8.4, .06, 6], rgb('#d8c6e6'));
+  for (const s of [-1, 1]) { put('box', w, [s * 4.2, .45, 4.5], [.14, .9, 6], col.wall); put('box', w, [s * 2.75, .3, 1.5], [2.9, .6, .14], col.wall); plant(s * 3.6, 2.1) }
+  put('soft', w, [0, .03, 4.3], [4, .03, 3], rgb('#b79ad0'));
+  put('soft', w, [0, .66, 5.2], [2.6, .1, .95], col.wood); for (const s of [-1, 1]) put('box', w, [s * 1.1, .32, 5.2], [.12, .64, .75], col.dark);
+  put('soft', w, [.95, .77, 5.1], [.14, .16, .14], col.gold); put('soft', w, [-.85, .73, 5.2], [.5, .03, .36], col.white);
+  put('soft', w, [0, .5, 6.3], [.72, .14, .66], col.screen); put('soft', w, [0, .9, 6.62], [.7, .8, .12], col.screen);
+}
+function person(p, t) {
+  const walking = p.path.length > 0, sitting = !walking && p.at[0] === p.home[0] && p.at[1] === p.home[1], k = t * 9 + p.phase;
+  const m = mul(move(p.at[0], sitting ? -.1 : walking ? Math.abs(Math.sin(k)) * .05 : 0, p.at[1]), turnY(p.face)), l = p.look, breathe = Math.sin(t * 2 + p.phase) * .012;
+  const step = walking ? Math.sin(k) * .6 : 0;
+  for (const s of [-1, 1]) sitting ? put('soft', m, [s * .11, .44, .16], [.17, .16, .42], col.black) : put('soft', m, [s * .11, .19, Math.sin(step * s) * .14], [.17, .4, .2], col.black, -step * s);
+  put('soft', m, [0, .62 + breathe, 0], [.46, .5, .32], l.shirt);
+  if (p.boss) { put('soft', m, [0, .64 + breathe, .165], [.08, .3, .03], col.gold); put('box', m, [0, .84 + breathe, .15], [.2, .06, .05], col.white) }
+  for (const s of [-1, 1]) {
+    const up = p.state === 'waiting' && s > 0 && !walking, type = sitting && p.state === 'working';
+    if (up) { put('soft', m, [.29, 1.0 + Math.sin(t * 5) * .02, 0], [.13, .46, .14], l.shirt); put('ball', m, [.29, 1.26 + Math.sin(t * 5) * .02, 0], [.15, .15, .15], l.skin) }
+    else if (sitting) { const y = type ? Math.sin(t * 14 + s) * .025 : 0; put('soft', m, [s * .27, .64, .14], [.12, .14, .42], l.shirt); put('ball', m, [s * .22, .68 + y, .38], [.13, .11, .13], l.skin) }
+    else { put('soft', m, [s * .28, .62, -Math.sin(step * s) * .12], [.12, .42, .15], l.shirt, step * s); put('ball', m, [s * .28, .42, -Math.sin(step * s) * .26], [.13, .13, .13], l.skin) }
+  }
+  const h = mul(move(0, 1.12 + breathe, 0), turnX(sitting && p.state === 'idle' ? -.12 : 0)), n = mul(m, h);
+  put('soft', n, [0, 0, 0], [.52, .5, .48], l.skin);
+  for (const s of [-1, 1]) { put('ball', n, [s * .115, .0, .235], [.06, (t + p.phase) % 4 < .12 ? .01 : .085, .04], col.black); put('ball', n, [s * .18, -.09, .215], [.08, .05, .03], col.pot) }
+  put('soft', n, [0, .19, -.03], [.57, .24, .53], l.hair); put('soft', n, [0, .04, -.2], [.56, .42, .16], l.hair);
+  if (l.style === 1) put('ball', n, [0, .38, -.06], [.24, .22, .24], l.hair);
+  if (l.style === 2) for (const s of [-1, 1]) put('soft', n, [s * .27, -.1, -.08], [.12, .46, .28], l.hair);
+  if (l.style === 3) put('soft', n, [.08, .24, .2], [.42, .14, .16], l.hair);
+}
+
+// ---------- walking and talking ----------
+const seat = p => { p.face = 0; p.at = [...p.home] };
+const come = (p, x, then) => { const cx = rooms[p.room].x; p.path = [[p.home[0] + (p.seat ? 0 : .95), p.home[1]], [cx + (p.seat ? 0 : .95), p.home[1] + (p.seat ? .9 : 1)], [cx, -1.05], [cx, .2], [0, .2], [0, 1.6], [x, 3.55]]; p.then = then };
+const leave = p => { const cx = rooms[p.room].x; p.path = [[0, 1.6], [0, .2], [cx, .2], [cx, -1.05], [cx + (p.seat ? 0 : .95), p.home[1] + (p.seat ? .9 : 1)], [...p.home]]; p.then = () => seat(p) };
+function walk(p, dt) {
+  if (!p.path.length) return; const [x, z] = p.path[0], dx = x - p.at[0], dz = z - p.at[1], far = Math.hypot(dx, dz), go = dt * 3.4;
+  if (far <= go) { p.at = [x, z]; p.path.shift(); if (!p.path.length) { p.face = 0; p.then?.() } }
+  else { p.at = [p.at[0] + dx / far * go, p.at[1] + dz / far * go]; p.face = Math.atan2(dx, dz) }
+}
+function talk(who, text, code, buttons) {
+  const box = $('talk'); box.replaceChildren(); box.hidden = false;
+  const add = (tag, value, cls, parent = box) => { const e = document.createElement(tag); e.textContent = value; if (cls) e.className = cls; parent.append(e); return e };
+  add('b', `${who.name} · ${who.job}`); add('p', text); if (code) add('pre', code);
+  const row = add('div', ''); for (const [label, cls, act] of buttons) add('button', label, cls, row).onclick = act;
+}
+const quiet = () => $('talk').hidden = true;
+const selin = people[0], ece = people[2];
+let sitting = false, ride = 0, told = false;
+function meet() {
+  if (told) return; told = true;
+  come(selin, -.75, () => talk(selin, 'Patron, Deniz giriş sayfasını bitirdi. Ece senden bir onay bekliyor.', '', [
+    ['Ece gelsin', 'main', () => { quiet(); come(ece, .75, ask) }], ['Sonra bakarım', 'no', () => { quiet(); leave(selin); told = false }]]));
+}
+function ask() {
+  const done = (state, text) => { ece.state = state; talk(ece, text, '', [['Tamam', 'main', () => { quiet(); leave(ece); leave(selin) }]]) };
+  talk(ece, 'Patron, testler için bir paket kurmam gerekiyor. İzin verir misin?', 'Komut:  npm install --save-dev vitest\nKlasör: ornek/kitap-kulubu', [
+    ['İzin ver', 'yes', () => done('working', 'Teşekkürler Patron, hemen kuruyorum.')], ['İzin verme', 'no', () => done('idle', 'Tamam Patron, kurmuyorum.')]]);
+}
+$('dress').onclick = () => people.forEach(p => dress(p));
+$('sit').onclick = () => { sitting = !sitting; $('sit').textContent = sitting ? 'Kuşbakışı' : 'Masaya otur'; if (sitting) meet() };
+
+// ---------- name tags ----------
+const tags = [...rooms.map(r => ({ cls: 'room', text: r.name, spot: () => [r.x, 2.25, -6.3] })), ...people.map(p => ({ who: p, spot: () => [p.at[0], 1.62, p.at[1]] }))].map(t => {
+  t.el = document.createElement('span'); if (t.who) { t.el.append(document.createElement('i'), t.who.name) } else { t.el.className = t.cls; t.el.textContent = t.text } $('tags').append(t.el); return t });
+const words = { working: 'çalışıyor', idle: 'boşta', waiting: 'seni bekliyor' };
+
+// ---------- frame ----------
+let last = 0; const times = window.frameTimes = [];
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(now) {
+  const began = performance.now(), t = now / 1000, dt = Math.min(.05, t - last); last = t;
+  const w = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 1.5)), h = Math.round(canvas.clientHeight * Math.min(devicePixelRatio, 1.5));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+  ride = calm ? +sitting : Math.max(0, Math.min(1, ride + (sitting ? dt : -dt) / 1.4)); const e = ride * ride * (3 - 2 * ride), wide = Math.max(1, 1.5 / (w / h));
+  const eye = mix([0, 13.5 * wide, 15.5 * wide], [0, 1.5, 6.15], e), at = mix([0, 0, -.6], [0, 1.02, 3], e);
+  const cam = mul(lens(.72 + .33 * e, w / h, .1, 90), look(eye, at));
+  for (const s of Object.values(shapes)) s.list = [];
+  building(); for (const p of people) { walk(p, dt); desk(p.home[0], p.home[1] + .62, p.state === 'working', p.boss ? 1.8 : 1.5); person(p, t) }
+  for (const s of Object.values(shapes)) { gl.bindBuffer(gl.ARRAY_BUFFER, s.inst); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(s.list), gl.DYNAMIC_DRAW) }
+  const draw = prog => { gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'sun'), false, sun); for (const s of Object.values(shapes)) { gl.bindVertexArray(s.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, s.count, s.list.length / 19) } };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadow); gl.viewport(0, 0, 2048, 2048); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(shade); draw(shade);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clearColor(.81, .89, .92, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.useProgram(paint);
+  gl.uniformMatrix4fv(gl.getUniformLocation(paint, 'cam'), false, cam); gl.uniform3fv(gl.getUniformLocation(paint, 'dir'), sunDir); draw(paint);
+  for (const g of tags) {
+    const [x, y, z] = g.spot(), k = cam[3]*x + cam[7]*y + cam[11]*z + cam[15], sx = ((cam[0]*x + cam[4]*y + cam[8]*z + cam[12]) / k + 1) / 2 * canvas.clientWidth, sy = (1 - (cam[1]*x + cam[5]*y + cam[9]*z + cam[13]) / k) / 2 * canvas.clientHeight;
+    g.el.hidden = k < .2 || (e > .5 && z < 1); g.el.style.display = g.el.hidden ? 'none' : ''; g.el.style.transform = `translate(${sx}px,${sy}px) translate(-50%,-100%)`;
+    if (g.who) { g.el.className = `who ${g.who.state}`; g.el.style.background = g.who.state === 'waiting' ? '' : '#fffaf2'; g.el.title = words[g.who.state] }
+  }
+  times.push(performance.now() - began); if (times.length > 300) times.shift();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>
