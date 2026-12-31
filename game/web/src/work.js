@@ -16,6 +16,11 @@ export class WorkScreen {
   }
   /** pages: { file, lines: [[' ' | '+' | '-', text]] } for code, or { name, picture: canvas or image } */
   show(pages) { if (!pages.length) { this.pages = []; this.tabs = []; this.mesh.userData.map = offMap(); return this.map?.dispose() } if (!this.pen) this.start(); this.mesh.userData.map = this.map; this.pages = pages; this.at = 0; this.chosen = false; this.begin() }
+  /** One page is new or has changed. The screen goes to it, but not while you read another one. */
+  put(page) {
+    if (!this.pages.length) return this.show([page]); const name = page.file ?? page.name, i = this.pages.findIndex(p => (p.file ?? p.name) === name), old = this.pages[i]; if (old) this.pages[i] = page; else this.pages.push(page); if (this.pages.length > 7) { this.pages.shift(); this.at = Math.max(0, this.at - 1) }
+    const at = this.pages.indexOf(page); if (this.chosen) { if (this.at === at) this.shown = page.lines?.length ?? 0; return this.draw() } this.at = at; this.begin(); if (page.lines) { this.shown = Math.min(page.lines.length, Math.max(6, (old?.lines?.length ?? 0) - 2)); this.draw() }
+  }
   /** You chose a file: the whole file is shown, and the screen stays on it until you leave. */
   open(i) { if (!this.pages[i]) return; this.at = i; this.chosen = true; this.top = null; this.shown = this.pages[i].lines?.length ?? 0; this.draw() }
   leave() { this.chosen = false; this.top = null; this.since = 0; this.draw() }
@@ -27,7 +32,7 @@ export class WorkScreen {
   /** New lines come one after another, then the next page follows. */
   tick(dt, busy = true) {
     const p = this.pages[this.at]; if (!p || this.chosen) return; this.since += dt;
-    if (p.lines && this.shown < p.lines.length) { if (busy && this.since > .55) { this.since = 0; this.shown++; this.draw() } return }
+    if (p.lines && this.shown < p.lines.length) { if (busy && this.since > .55) { this.since = 0; this.shown = Math.min(p.lines.length, this.shown + Math.ceil((p.lines.length - this.shown) / 40)); this.draw() } return }
     if (this.pages.length > 1 && this.since > (p.lines ? 9 : 7)) { this.at = (this.at + 1) % this.pages.length; this.begin() }
   }
   draw() {
@@ -187,7 +192,7 @@ export function samplesFor(kind, desk, team) {
   if (desk === 'chief') return [{ name: T('projeler'), picture: overview(team) }]; const set = { strategy: [[game, balance], [balance, game], [game], [balance]], learning: [[lessonPage, quiz], [quiz, lessonPage], [lessonPage], [quiz]] }[kind]; if (!set) return samples[desk](); return desk === 'manager' ? [balance, quiz].slice(kind === 'learning' ? 1 : 0, kind === 'learning' ? 2 : 1) : set[desk[1] - 1];
 }
 /** The head coordinator sees all projects. */
-function overview(team) {
+export function overview(team, state) {
   const c = document.createElement('canvas'); c.width = 1520; c.height = 760; const p = c.getContext('2d'); p.fillStyle = '#121826'; p.fillRect(0, 0, 1520, 760); p.fillStyle = '#eef2ff'; p.font = '600 44px "Segoe UI"'; p.fillText(T('Bütün projeler'), 40, 70);
-  team.projects.slice(0, 5).forEach((q, i) => { const y = 120 + i * 124; p.fillStyle = '#1b2437'; p.beginPath(); p.roundRect(40, y, 1440, 104, 16); p.fill(); p.fillStyle = '#e4683c'; p.fillRect(40, y + 20, 7, 64); p.fillStyle = '#eef2ff'; p.font = '600 32px "Segoe UI"'; p.fillText(q.name, 76, y + 46, 560); p.fillStyle = '#93a1c6'; p.font = '24px "Segoe UI"'; p.fillText(q.about, 76, y + 82, 900); const n = team.workersOf(q).length; p.fillText(T('{0} çalışan', n), 1010, y + 62); for (let k = 0; k < 10; k++) { p.fillStyle = k < 3 + (i * 7 + 4) % 7 ? '#2f9f74' : '#2b3650'; p.fillRect(1190 + k * 27, y + 40, 20, 26) } }); return c;
+  team.projects.slice(0, 5).forEach((q, i) => { const y = 120 + i * 124; p.fillStyle = '#1b2437'; p.beginPath(); p.roundRect(40, y, 1440, 104, 16); p.fill(); p.fillStyle = '#e4683c'; p.fillRect(40, y + 20, 7, 64); p.fillStyle = '#eef2ff'; p.font = '600 32px "Segoe UI"'; p.fillText(q.name, 76, y + 46, 560); p.fillStyle = '#93a1c6'; p.font = '24px "Segoe UI"'; p.fillText(q.about, 76, y + 82, 900); const n = team.workersOf(q).length; p.fillText(T('{0} çalışan', n), 1010, y + 62); if (state) { const t = state(q); p.fillStyle = t.on ? '#2f9f74' : '#6b7694'; p.beginPath(); p.arc(1200, y + 53, 11, 0, 7); p.fill(); p.fillStyle = '#dbe3f5'; p.fillText(t.text, 1226, y + 62, 230) } else for (let k = 0; k < 10; k++) { p.fillStyle = k < 3 + (i * 7 + 4) % 7 ? '#2f9f74' : '#2b3650'; p.fillRect(1190 + k * 27, y + 40, 20, 26) } }); return c;
 }

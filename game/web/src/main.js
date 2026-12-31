@@ -30,7 +30,7 @@ const materials = await makeMaterials(); lap('textures'); const city = buildCity
 const files = { async read(name) { for (const from of ['./assets/light/', './data/light/']) { const r = await fetch(from + name).catch(() => null); if (r?.ok) return r } return null }, async keep(name, bytes) { send(ask.has('bake') ? 'file' : 'light', name, bytes) } };
 const light = new Light(renderer, city, materials, files, note), floor = new Residence(scene, materials, light, note);
 /** Questions to the program: the list of projects, or a folder that you choose. */
-let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth }) });
+let nth = 0; const waiting = new Map(); host?.addEventListener('message', e => { const m = e.data; if (m?.agent) return game.crew.link.hear(m.agent, m.event); if (m?.reply && waiting.has(m.reply)) { waiting.get(m.reply)(m.data); waiting.delete(m.reply) } }); const question = (type, title, more) => new Promise(done => { if (!host) return done(null); waiting.set(++nth, done); tell({ type, title, reply: nth, ...more }) });
 const game = { question, host, tell, note, testing, ask, state, scene, camera, renderer, canvas, materials, light, floor, team, lap }; window.residence = game;
 
 // ---------- where the camera is ----------
@@ -53,7 +53,7 @@ game.setTime = name => { state.time = name; game.relight(); mark() };
 
 let crew; crew = game.crew = new Crew(game); const you = game.you = new You(game);
 const step = t => { document.getElementById('wait').textContent = T('Rezidans hazırlanıyor… %{0}', Math.round(t * 100)) }; const later = await floor.open(team.projects, team.rules, ask.has('bake') ? { rays: +(ask.get('rays') ?? 96), fresh: true, keep: true, all: true } : { rays: 48, keep: !testing, all: !team.real }, step); lap('rooms and light');
-const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people');
+const mirror = game.mirror = new Mirror(floor.boss.mirror); scene.add(mirror.mesh); crew.hireAll(); lap('people'); tell({ type: 'words', close: T('Ajanlar şu an çalışıyor. Kapatırsan işleri yarım kalır, sonraki açılışta sürdürebilirsin. Yine de kapatılsın mı?') });
 
 // ---------- how many pictures in a second ----------
 const rateBox = document.getElementById('rate'), meter = { since: 0, n: 0, slow: 0, last: 0 };
@@ -78,7 +78,7 @@ game.setView(state.view, true); game.setQuality(state.quality); game.setTime(sta
 if (repaint) { for (const { name, canvas } of painted) send('file', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: .9 })).arrayBuffer())); await wait(1500); tell({ type: 'end', ok: true }) }
 // Nobody chose a level yet: time a few frames, and take a lighter level if this card would not reach 300 in a second.
 if (!ask.has('quality') && !localStorage.quality) { const timer = new THREE.GPUTimer(renderer), all = []; for (let i = 0; i < 50; i++) { await new Promise(requestAnimationFrame); timer.begin(); picture.draw(); all.push((await timer.end())?.delta ?? 0) } const ms = all.slice(36).sort((a, b) => a - b)[7]; note(`graphics card needs ${ms.toFixed(2)} ms for one frame`); if (ms > 3) game.setQuality('low'); mark() }
-renderer.setAnimationLoop(frame); if (team.real) { if (later.length) crew.build(later); if (team.missing().length) crew.firstDay() } document.body.classList.add('ready');
+renderer.setAnimationLoop(frame); if (team.real) { if (later.length) crew.build(later); crew.link.morning(); if (team.missing().length) crew.firstDay() } document.body.classList.add('ready');
 { const info = (await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }))?.info; note(`graphics: ${info?.vendor} ${info?.architecture} ${info?.description}`) }
 note(`ready in ${Math.round(performance.now() - began)} ms, ${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2'}`);
 if (testing) await (await import('./tests.js')).run(game);

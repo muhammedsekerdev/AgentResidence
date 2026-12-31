@@ -26,13 +26,13 @@ static class Program
 }
 
 /// <summary>Options for development. A normal start needs none of them.</summary>
-record Options(string? ShotFolder, string Query, string Gpu, string? WebFolder, Size Size, bool Unlimited)
+record Options(string? ShotFolder, string Query, string Gpu, string? WebFolder, string? Claude, Size Size, bool Unlimited)
 {
     public static Options Read(string[] args)
     {
         string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
         var size = (Value("--size") ?? "1600x900").Split('x').Select(int.Parse).ToArray();
-        return new(Value("--shot"), Value("--query") ?? "", Value("--gpu") ?? "high", Value("--web"), new Size(size[0], size[1]), args.Contains("--unlimited"));
+        return new(Value("--shot"), Value("--query") ?? "", Value("--gpu") ?? "high", Value("--web"), Value("--claude"), new Size(size[0], size[1]), args.Contains("--unlimited"));
     }
 }
 
@@ -45,6 +45,7 @@ sealed class MainWindow : Form
     WebView2 view = new() { Dock = DockStyle.Fill };
     CoreWebView2Environment? browser;
     readonly Options options;
+    Agents? agents;
     public int ExitCode { get; private set; }
 
     public MainWindow(Options options)
@@ -57,6 +58,8 @@ sealed class MainWindow : Form
         if (options.ShotFolder is not null) { StartPosition = FormStartPosition.Manual; Location = new Point(-9000, -9000); ShowInTaskbar = false; AutoScaleMode = AutoScaleMode.None; ClientSize = options.Size; }
         Controls.Add(view);
         Shown += async (_, _) => await OpenAsync();
+        FormClosing += (_, e) => e.Cancel = !MayClose();
+        FormClosed += (_, _) => agents?.Dispose();
     }
 
     /// <summary>A test window must not take the keyboard from the person.</summary>
@@ -141,13 +144,28 @@ sealed class MainWindow : Form
         if (File.Exists(TeamFile)) File.Replace(fresh, TeamFile, TeamFile + ".old"); else File.Move(fresh, TeamFile);
     }
 
-    /// <summary>In shot mode the page says when a picture is ready, and when the test is over.</summary>
+    /// <summary>The agents start only when the game needs them.</summary>
+    Agents Agents()
+    {
+        if (agents is not null) return agents;
+        var home = Path.Combine(Folder, "office"); // the head coordinator works here, not in a project
+        Directory.CreateDirectory(home);
+        return agents = new Agents(home, options.Claude, message => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Send(message)); });
+    }
+
+    void Send(object message) { if (!view.IsDisposed && view.CoreWebView2 is { } web) web.PostWebMessageAsJson(JsonSerializer.Serialize(message)); }
+
+    string closeQuestion = "";
+    bool MayClose() => options.ShotFolder is not null || agents is not { Working: > 0 } || closeQuestion.Length == 0
+        || MessageBox.Show(this, closeQuestion, "AgentResidence", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
     Project? AskFolder(string title)
     {
         using var dialog = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true };
         return dialog.ShowDialog(this) == DialogResult.OK ? Projects.Read(dialog.SelectedPath) : null;
     }
 
+    /// <summary>In shot mode the page says when a picture is ready, and when the test is over.</summary>
     async Task HearAsync(string json)
     {
         var message = JsonDocument.Parse(json).RootElement;
@@ -157,6 +175,14 @@ sealed class MainWindow : Form
         {
             Directory.CreateDirectory(Path.GetDirectoryName(light)!);
             File.WriteAllBytes(light, message.GetProperty("data").GetBytesFromBase64());
+            return;
+        }
+        if (message.GetProperty("type").GetString() == "agent") { Agents().Hear(message); return; }
+        if (message.GetProperty("type").GetString() == "words") { closeQuestion = message.GetProperty("close").GetString() ?? ""; return; }
+        if (message.GetProperty("type").GetString() is "claude" or "loads")
+        {
+            object found = message.GetProperty("type").GetString() == "claude" ? await Agents().CheckAsync() : AgentResidence.Agents.Loads(message.GetProperty("folder").GetString()!);
+            Send(new { reply = message.GetProperty("reply").GetInt32(), data = found });
             return;
         }
         if (message.GetProperty("type").GetString() is "projects" or "folder")

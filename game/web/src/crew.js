@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { anybody, lookOf } from './looks.js';
 import { makePerson } from './people.js';
 import { Maker } from './maker.js';
-import { samplesFor } from './work.js';
+import { overview, samplesFor } from './work.js';
+import { Link } from './agents.js';
 import { Staff } from './visits.js';
 import { redraw } from './build.js';
 import { restText } from './shared.js';
@@ -15,16 +16,27 @@ const $ = id => document.getElementById(id);
 export class Crew {
   constructor(game) {
     this.game = game; this.busy = false; this.spin = 0; this.preview = null; this.drawing = 0; this.building = null; this.line = []; this.out = null; this.gate = 0; this.staff = new Staff((p, news) => this.card(p, news), (p, q, text, seconds) => this.say(p, q, text, seconds), [{ x: .1, z: 5.15 }, { x: -1.05, z: 5.15 }]);
-    this.maker = new Maker($('maker'), { draw: answers => this.draw(answers), save: (...a) => this.save(...a), stop: () => { this.preview?.dispose(); this.preview = null; game.aside() } });
+    this.maker = new Maker($('maker'), { draw: answers => this.draw(answers), save: (...a) => this.save(...a), stop: () => { this.preview?.dispose(); this.preview = null; game.aside() } }); this.link = new Link(this);
   }
   get team() { return this.game.team }
 
   // ---------- cards and speech ----------
-  card(p, news) { const box = $('card'); box.replaceChildren(); box.hidden = !p; if (!p) return; const add = (tag, text, parent = box) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e }; add('b', `${p.name} · ${T(p.job)}`); add('p', news.text); if (news.code) add('pre', news.code); const row = add('div', ''), since = performance.now(); news.choices.forEach((c, i) => { const b = add('button', c.label, row); b.className = c.kind; b.dataset.key = i + 1; b.onclick = () => performance.now() - since > 500 && this.staff.answer(p, c) }) }
+  card(p, news) {
+    const box = $('card'); box.replaceChildren(); box.hidden = !p; if (!p) return; const add = (tag, text, parent = box, more = {}) => { const e = Object.assign(document.createElement(tag), more); if (text) e.textContent = text; parent.append(e); return e }; add('b', `${p.name} · ${T(p.job)}`); add('p', news.text);
+    // everything that a request wants to do is here, nothing is cut. A long one says how long it is
+    if (news.code || news.lines) { const pre = add('pre', news.code); for (const [sign, text] of news.lines ?? []) add('span', `${sign} ${text}`, pre, { className: sign === '+' ? 'new' : sign === '-' ? 'old' : '' }); const n = (news.code ?? '').split('\n').length + (news.lines?.length ?? 0); if (n > 14) add('small', T('{0} satır, tekerlekle kaydır', n)) }
+    const answers = {}, forms = news.questions?.map(q => this.questionForm(q, answers, box)), note = news.note && add('input', '', box, { type: 'text', placeholder: T('İzin vermezsen nedenini yazabilirsin'), maxLength: 500 }); if (forms) this.game.you.release();
+    const row = add('div', ''), since = performance.now(); news.choices.forEach((c, i) => { const b = add('button', c.label, row); b.className = c.kind; b.dataset.key = i + 1; b.onclick = () => { if (performance.now() - since <= 500) return; if (forms && c.kind === 'yes' && !forms.every(f => f())) return box.classList.add('miss'); box.classList.remove('miss'); this.staff.answer(p, c, forms ? answers : note?.value) } }); box.classList.remove('miss');
+  }
+  /** One question of an agent: ready answers, or your own words. */
+  questionForm(q, answers, box) {
+    const set = document.createElement('fieldset'), legend = document.createElement('legend'), own = Object.assign(document.createElement('input'), { type: 'text', placeholder: T('Ya da kendi cevabını yaz'), maxLength: 2000 }), chosen = new Set(), buttons = (q.options ?? []).map(o => { const b = document.createElement('button'), t = document.createElement('span'); b.type = 'button'; b.className = 'option'; b.textContent = o.label; t.textContent = o.description ?? ''; b.append(t); b.onclick = () => { if (q.multiSelect) chosen.has(o.label) ? chosen.delete(o.label) : chosen.add(o.label); else { chosen.clear(); chosen.add(o.label); own.value = '' } buttons.forEach((x, i) => x.setAttribute('aria-pressed', chosen.has(q.options[i].label))) }; return b });
+    own.oninput = () => { if (!q.multiSelect) { chosen.clear(); buttons.forEach(b => b.setAttribute('aria-pressed', false)) } }; legend.textContent = q.question; set.append(legend, ...buttons, own); box.append(set); return () => { const all = [...chosen, ...(own.value.trim() ? [own.value.trim()] : [])]; answers[q.question] = all.join(', '); return all.length > 0 };
+  }
   say(p, q, text, seconds) { const box = $('speech'); box.replaceChildren(Object.assign(document.createElement('b'), { textContent: `${p.name} → ${q?.name ?? T('Patron')}` }), ` ${text}`); box.hidden = false; this.quiet = seconds; this.said = (this.said ?? 0) + 1 }
   /** Made-up news, to see how it looks. */
   news(kind) {
-    const role = kind === 'done' ? 'manager' : 'worker', p = this.staff.people.find(p => p.record.role === role && this.game.floor.offices.has(p.record.project)); if (!p) return false;
+    const role = kind === 'done' ? 'manager' : 'worker', p = this.staff.people.find(p => p.record.role === role && this.game.floor.offices.has(p.record.project)); if (!p || p.news || p.mail.length) return false;
     return this.staff.send(p, kind === 'done' ? { text: T('Patron, giriş sayfası bitti. Testlerin hepsi geçti, bakmak ister misin?'), choices: [{ label: T('Eline sağlık'), kind: 'yes' }, { label: T('Sonra bakarım'), kind: 'plain' }] } : { urgent: true, text: T('Patron, devam etmek için bir paket kurmam gerekiyor. İzin verir misin?'), code: T('Komut:   npm install --save-dev vitest\nKlasör:  ornek/kitap-kulubu'), choices: [{ label: T('İzin ver'), kind: 'yes' }, { label: T('İzin verme'), kind: 'no' }] });
   }
 
@@ -34,12 +46,14 @@ export class Crew {
   personOf(record) { return this.staff.people.find(p => p.record === record) }
   /** A person starts to work. With `walk` they go to the desk from the place where they were drawn. */
   hire(record, person, walk) {
-    const room = this.roomOf(record), desk = this.deskOf(record); if (!room) return person?.dispose(); person ??= makePerson(lookOf(record.answers)); const { name, job } = record.answers, from = person.group.position.clone(); this.staff.add(person, { name, job, seat: room.seats[desk] }); person.record = record; if (!person.group.parent) this.game.scene.add(person.group);
-    const work = room.works[desk], project = this.team.projects.find(p => p.id === record.project); if (work && !work.pages.length) work.show(samplesFor(project?.kind, desk, this.team)); if (walk) { person.group.position.copy(from); person.turn = person.group.rotation.y; person.pose = 'stand'; this.staff.goToDesk(person) } this.lightUp(person, 9); return person;
+    const room = this.roomOf(record), desk = this.deskOf(record); if (!room) return person?.dispose(); person ??= makePerson(lookOf(record.answers)); const { name, job } = record.answers, from = person.group.position.clone(); this.staff.add(person, { name, job, seat: room.seats[desk], busy: !this.link.real || this.link.busy(record) }); person.record = record; if (!person.group.parent) this.game.scene.add(person.group);
+    const work = room.works[desk], project = this.team.projects.find(p => p.id === record.project); if (work && !work.pages.length && !this.link.real) work.show(samplesFor(project?.kind, desk, this.team)); else if (record.role === 'chief') this.overview(); if (walk) { person.group.position.copy(from); person.turn = person.group.rotation.y; person.pose = 'stand'; this.staff.goToDesk(person) } this.lightUp(person, 9); if (this.link.real) this.link.arrive(record); return person;
   }
+  /** The screen of the head coordinator: who works now. */
+  overview() { const { link, team, game } = this; if (!link.real) return; const work = game.floor.boss?.works.chief; if (!work) return; const { chosen } = work; work.show([{ name: T('projeler'), picture: overview(team, q => { const n = [team.managerOf(q), ...team.workersOf(q)].filter(r => link.busy(r)).length; return { on: n > 0, text: n ? T('{0} kişi çalışıyor', n) : T('Boşta') } }) }]); work.chosen = chosen }
   lightUp(p, dt) { const { x, z } = p.group.position; this.game.light.person(p, this.game.floor.at(x, z), dt) }
   drop(person) { if (person) { this.staff.remove(person); person.dispose() } }
-  hireAll() { for (const r of this.team.people) if (r.active && r.role !== 'patron' && r.answers && !this.personOf(r)) this.hire(r); this.game.you.dress(this.team.patron?.answers) }
+  hireAll() { for (const b of document.querySelectorAll('[data-do^=news]')) b.parentElement.hidden = this.link.real; for (const r of this.team.people) if (r.active && r.role !== 'patron' && r.answers && !this.personOf(r)) this.hire(r); this.game.you.dress(this.team.patron?.answers) }
 
   // ---------- the break room: a new person gets ready behind the door, then comes out ----------
   getReady(record) { if (!this.line.includes(record) && this.out?.record !== record) this.line.push(record) }
@@ -56,7 +70,7 @@ export class Crew {
   draw(answers) { const from = performance.now(), old = this.preview, p = this.preview = makePerson(lookOf(answers)); p.group.position.set(STUDIO.x, 0, STUDIO.z); p.pose = 'stand'; if (old) { p.time = old.time; p.blink = old.blink; old.dispose() } this.game.scene.add(p.group); this.lightUp(p, 9); this.drawing = performance.now() - from }
   save(role, answers, id, more) {
     const { team } = this, record = team.people.find(p => p.id === id) ?? team.newPerson(role, this.asked); record.answers = answers; Object.assign(record, more); team.save(); const person = this.preview; this.preview = null; if (!person) { this.getReady(record); return record } person.update(0, null); this.portrait(person, record).catch(e => this.game.note('ERROR picture ' + e.message));
-    if (role === 'patron') { setTimeout(() => person.dispose(), 50); this.game.you.dress(answers) } else if (!this.roomOf(record)) setTimeout(() => person.dispose(), 50); else { const before = this.personOf(record), open = before && ['come', 'arrive', 'talk'].includes(before.state) ? before.news : null; this.drop(before); this.hire(record, person, true).next = open } return record;
+    if (role === 'patron') { setTimeout(() => person.dispose(), 50); this.game.you.dress(answers) } else if (!this.roomOf(record)) setTimeout(() => person.dispose(), 50); else { const before = this.personOf(record), open = before ? [...(before.news && ['come', 'arrive', 'talk'].includes(before.state) ? [before.news] : []), ...before.mail] : []; this.drop(before); const now = this.hire(record, person, true); for (const news of open) if (!this.staff.has(now, news)) this.staff.send(now, news) } return record;
   }
   /** A small picture of the face, for the list. */
   async portrait(person, record, away) {
@@ -103,17 +117,23 @@ export class Crew {
       edit: record => again(async () => { const p = this.personOf(record); if (p) p.away = true; const done = await this.question({ role: record.role, id: record.id, answers: record.answers, photo: record.photo, wish: record.wish, project: team.projects.find(p => p.id === record.project), optional: true }); if (done) await this.watch(done); else if (p) p.away = false }),
       add: project => again(async () => { await this.question({ role: 'worker', project, optional: true, hidden: true }) }),
       project: () => again(() => this.newProjects({ optional: true })),
-      remove: record => { const room = this.roomOf(record); this.drop(this.personOf(record)); room?.works[this.deskOf(record)]?.show([]); record.active = false; delete record.seat; team.save(); this.openTeam() },
+      remove: record => { const room = this.roomOf(record); this.drop(this.personOf(record)); room?.works[this.deskOf(record)]?.show([]); this.link.forget(record); record.active = false; delete record.seat; team.save(); this.openTeam() },
       back: (record, project) => again(async () => { this.maker.close(); Object.assign(record, { active: true, role: 'worker', project: project.id, seat: team.freeSeat(project) }); team.save(); this.getReady(record) }),
+      talk: record => { this.goBack(); this.openTalk(record) },
       forget: record => { team.people = team.people.filter(p => p !== record); team.save(); this.openTeam() } }); this.studio();
   }
 
   // ---------- your orders go from the head coordinator to the project, and from there to the workers ----------
-  openOrder() { if (this.busy || this.maker.open || !this.personOf(this.team.chief ?? {})) return; const { you } = this.game, walked = you.walking; you.release(); you.keys.clear(); this.maker.order({ name: this.team.chief.answers.name, projects: this.team.projects.filter(p => this.game.floor.offices.has(p.id) && this.team.managerOf(p)), find: text => this.team.find(text), close: () => { this.maker.close(); if (walked) you.hold() }, send: (text, project) => { this.maker.close(); this.order(text, project); if (walked) you.hold() } }); this.game.aside() }
+  openOrder() { if (this.busy || this.maker.open || !this.personOf(this.team.chief ?? {})) return; const { you } = this.game, walked = you.walking; you.release(); you.keys.clear(); this.maker.order({ name: this.team.chief.answers.name, projects: this.team.projects.filter(p => this.game.floor.offices.has(p.id) && this.team.managerOf(p)), find: text => this.team.find(text), close: () => { this.maker.close(); if (walked) you.hold() }, real: this.link.real, send: async (text, project) => { this.maker.close(); if (this.link.real) { if (!await this.link.ready(project)) return; this.link.order(text, project) } this.order(text, project); if (walked && you.walking) you.hold() } }); this.game.aside() }
+  /** You talk to one person. */
+  openTalk(record) { const p = this.personOf(record), { you } = this.game, { link, maker } = this; if (this.busy || maker.open || !p) return; const walked = you.walking; you.release(); you.keys.clear(); const back = () => { maker.close(); if (walked) you.hold() }, go = async work => { maker.close(); if (await link.ready(link.projectOf(record))) work(); if (walked && you.walking) you.hold() }; maker.talk({ name: record.answers.name, job: record.answers.job, real: link.real, last: record.agent?.last, now: record.agent?.now?.text, summary: record.role !== 'worker' && (() => go(() => link.summary(record))), send: text => go(() => link.say(record, text)), stop: () => { link.stop(record); back() }, close: back }); this.game.aside() }
   order(text, project) {
-    const chief = this.personOf(this.team.chief ?? {}), manager = this.personOf(this.team.managerOf(project) ?? {}), workers = this.team.workersOf(project).map(r => this.personOf(r)).filter(Boolean); if (!chief || !manager) return false; const short = text.length > 90 ? text.slice(0, 88) + '…' : text;
-    this.say(chief, null, T('Tamam Patron, {0} ekibine hemen iletiyorum.', project.name), 3); this.staff.errand(chief, [{ to: manager, text: T('Patronun emri var: {0}', short), then: () => this.staff.errand(manager, workers.map((to, i) => ({ to, text: T(i ? 'Patron istiyor: {0} Sen de yardım et.' : 'Patron istiyor: {0} Bununla sen başla.', short), then: () => { to.busy = true; Object.assign(to.mood, { smile: .5, brow: .2 }); if (to.state === 'seat') to.pose = 'type'; if (i === workers.length - 1) this.done = (this.done ?? 0) + 1 } }))) }]); return true;
+    const chief = this.personOf(this.team.chief ?? {}), manager = this.personOf(this.team.managerOf(project) ?? {}), workers = this.team.workersOf(project).map(r => this.personOf(r)).filter(Boolean); if (!chief || !manager) return false; const { real } = this.link; const short = text.length > 90 ? text.slice(0, 88) + '…' : text;
+    this.say(chief, null, T('Tamam Patron, {0} ekibine hemen iletiyorum.', project.name), 3); this.staff.errand(chief, [{ to: manager, text: T('Patronun emri var: {0}', short), then: () => !real && this.staff.errand(manager, workers.map((to, i) => ({ to, text: T(i ? 'Patron istiyor: {0} Sen de yardım et.' : 'Patron istiyor: {0} Bununla sen başla.', short), then: () => { to.busy = true; Object.assign(to.mood, { smile: .5, brow: .2 }); if (to.state === 'seat') to.pose = 'type'; if (i === workers.length - 1) this.done = (this.done ?? 0) + 1 } }))) }]); return true;
   }
+
+  /** Who stands or sits in front of you? */
+  facing() { const { you } = this.game; let best = null, near = 2.3; for (const p of this.staff.people) { if (!p.group.visible || p.record.role === 'patron') continue; const dx = p.group.position.x - you.eye.x, dz = p.group.position.z - you.eye.z, d = Math.hypot(dx, dz); if (d < near && (-Math.sin(you.turn) * dx - Math.cos(you.turn) * dz) / d > .8) { best = p; near = d } } return best }
 
   update(dt, jump) {
     const { game, staff } = this, { you, camera } = game, time = jump || dt; if (this.rest && (this.rest.left -= time) <= 0) { const { done } = this.rest; this.rest = null; done() } if (this.follow) { const g = this.follow.group.position; game.goal.at.set(g.x, .9, g.z) } if (this.quiet && (this.quiet -= time) <= 0) { this.quiet = 0; $('speech').hidden = true }
