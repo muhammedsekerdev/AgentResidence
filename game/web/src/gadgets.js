@@ -19,6 +19,10 @@ export class Gadgets {
   start() {
     const make = (work, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; work.mesh.userData.map = map; return { pen: c.getContext('2d', { alpha: false }), map, w, h } }, { pc, tv } = this.works; if (!pc) return; pc.gadget = 'pc'; tv.gadget = 'tv'; tv.reach = 6; this.works.costs.reach = 3.6; this.pcView = make(pc, 1280, 720); this.tvView = make(tv, 960, 540); this.refresh(); this.rest();
   }
+  /** A television that you put somewhere shows the same as the big one. */
+  hang(thing) { if (!thing.work || !this.tvView) return; thing.work.gadget = 'tv'; thing.work.reach = 5; thing.work.mesh.userData.map = this.tvView.map }
+  /** All televisions that you can see now, and the next one. */
+  get sets() { const { decor, floor } = this.game, all = [[this.works.tv, floor.boss]]; for (const t of decor?.list ?? []) if (t.work && decor.roomOf(t)) all.push([t.work, decor.roomOf(t)]); return all.filter(s => s[0]) }
   /** The television without a video. */
   rest() { const { pen, map, w, h } = this.tvView; const g = pen.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#1c2136'); g.addColorStop(1, '#0c0f1a'); pen.fillStyle = g; pen.fillRect(0, 0, w, h); pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.fillStyle = '#eef2ff'; pen.font = '600 54px "Segoe UI"'; pen.fillText(T('Televizyon'), w / 2, h / 2 - 20); pen.fillStyle = '#8f9cc4'; pen.font = '28px "Segoe UI"'; pen.fillText(T('Yakınına gel ve F tuşuna bas'), w / 2, h / 2 + 44); map.needsUpdate = true }
   async frame(data) { if (this.tvMode === 'off') return; const picture = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + data)).blob()); if (this.tvMode !== 'off') { const { pen, map, w, h } = this.tvView, k = Math.min(w / picture.width, h / picture.height); pen.fillStyle = '#000'; pen.fillRect(0, 0, w, h); pen.drawImage(picture, (w - picture.width * k) / 2, (h - picture.height * k) / 2, picture.width * k, picture.height * k); map.needsUpdate = true; this.frames++ } picture.close() }
@@ -37,14 +41,14 @@ export class Gadgets {
 
   // ---------- sit down at the computer, or look at the television ----------
   /** First the camera goes near, then the screen fills the window. */
-  use(kind) {
-    const { game } = this, { you, crew } = game, work = this.works[kind]; if (!work || this.open || this.moving || crew.busy || crew.maker.open) return false; if (!you.walking && game.state.view !== 'desk') game.setView('desk', true);
+  use(kind, work = this.works[kind]) {
+    const { game } = this, { you, crew } = game; if (!work || this.open || this.moving || crew.busy || crew.maker.open) return false; if (!you.walking && game.state.view !== 'desk') game.setView('desk', true);
     you.zoom = work; you.far = 1; you.mouse.x = you.mouse.y = 0; you.zoomEye.copy(game.camera.position); you.look = game.camera.quaternion.clone(); you.turned = 0; you.keys.clear(); you.body.vx = you.body.vz = 0; you.release(); document.body.classList.add('close'); this.moving = { kind, left: 1.1 }; return true;
   }
   update(dt) {
     if ((this.wait = (this.wait ?? 0) - dt) <= 0 && this.old) { this.wait = .3; this.redraw() }
     if (this.moving && (this.moving.left -= dt) <= 0) { const { kind } = this.moving; this.moving = null; this.fill(kind) }
-    if (this.tvMode === 'wall' || this.tvMode === 'small') { const { boss } = this.game.floor, seen = boss.seen && this.open !== 'pc'; if (seen !== this.watched) { this.watched = seen; this.tell('tv', 'watch', { yes: seen }) } if (this.tvMode === 'wall' && (this.ear = (this.ear ?? 0) - dt) <= 0) { this.ear = .5; this.loud() } }
+    if (this.tvMode === 'wall' || this.tvMode === 'small') { const seen = this.game.here === this.game.floor && this.sets.some(s => s[1].seen) && this.open !== 'pc'; if (seen !== this.watched) { this.watched = seen; this.tell('tv', 'watch', { yes: seen }) } if (this.tvMode === 'wall' && (this.ear = (this.ear ?? 0) - dt) <= 0) { this.ear = .5; this.loud() } }
   }
   fill(kind) {
     this.open = kind; document.body.classList.add('covered', kind); this.box.hidden = false; if (kind === 'pc') { this.showPc(); if (this.app === 'web') this.browse() } else { this.tvMode = 'full'; if (this.watched) { this.watched = false; this.tell('tv', 'watch', { yes: false }) } this.tell('tv', 'fill', { yes: !!this.only }); this.showTv(); this.loud(); if (!this.state.tv.tabs.length) this.tell('tv', 'go', { url: this.home.tv }) } this.layout();
@@ -57,7 +61,7 @@ export class Gadgets {
   back() { const { game } = this, { you } = game; you.leaveScreen(); if (!you.walking) { game.now.eye.copy(game.camera.position); game.now.at.copy(game.camera.position).add(game.camera.getWorldDirection(new THREE.Vector3())) } else you.hold() }
   setTv(mode) { this.tvMode = mode; if (mode === 'off') { this.tell('tv', 'close'); this.state.tv = { tabs: [] }; this.watched = false; this.rest() } else this.tell('tv', 'fill', { yes: true }); this.loud() }
   /** On the wall it is less loud when you are far away. */
-  loud() { const { you, floor } = this.game; let v = this.volume; if (this.tvMode === 'wall' && you.walking) { const p = you.place(this.works.tv).p; v *= Math.max(floor.boss.seen ? .12 : 0, Math.min(1, 1.3 - p.distanceTo(you.eye) / 11)) } v = Math.round(v * 50) / 50; if (v !== this.heard) { this.heard = v; this.tell('tv', 'volume', { value: v }) } }
+  loud() { const { you, here, floor } = this.game; let v = this.volume; if (this.tvMode === 'wall' && you.walking) v *= here === floor ? Math.max(0, ...this.sets.map(([work, room]) => Math.max(room.seen ? .12 : 0, Math.min(1, 1.3 - you.place(work).p.distanceTo(you.eye) / 11)))) : 0; v = Math.round(v * 50) / 50; if (v !== this.heard) { this.heard = v; this.tell('tv', 'volume', { value: v }) } }
 
   // ---------- somebody comes to you ----------
   /** A big television makes room for the person. After your answer it is big again. The computer shows the card at its side. */

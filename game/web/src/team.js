@@ -9,12 +9,12 @@ const id = () => crypto.randomUUID(), person = (role, answers, more) => ({ id: i
  */
 /** The Patron, the head coordinator, and for every project one coordinator and up to four workers. */
 export class Team {
-  constructor(host, tell, real) { Object.assign(this, { host, tell, real, version: 2, people: [], projects: [], rules: [T('Ne yaptığını kısa ve sade anlat.'), T('İzin isteyen koşarak gelir.'), T('Şifre ve anahtar kimseye verilmez.'), T('Bitmeyen işe bitti denmez.'), T('Çayı biten yenisini demler.')] }) }
+  constructor(host, tell, real) { Object.assign(this, { host, tell, real, version: 2, people: [], projects: [], things: [], rules: [T('Ne yaptığını kısa ve sade anlat.'), T('İzin isteyen koşarak gelir.'), T('Şifre ve anahtar kimseye verilmez.'), T('Bitmeyen işe bitti denmez.'), T('Çayı biten yenisini demler.')] }) }
   async read() {
     if (!this.real) return this.useSample(); const found = this.host ? await fetch('./data/team.json').then(r => r.ok ? r.json() : null) : JSON.parse(localStorage.team ?? 'null'); if (!found?.people) return;
-    this.people = found.people; this.projects = found.projects ?? []; this.rules = found.rules ?? this.rules; this.costs = found.costs;
+    this.people = found.people; this.projects = found.projects ?? []; this.rules = found.rules ?? this.rules; this.costs = found.costs; this.things = found.things ?? [];
   }
-  save() { if (!this.real) return; const data = JSON.stringify({ version: this.version, rules: this.rules, projects: this.projects, people: this.people, costs: this.costs }); this.host ? this.tell({ type: 'save', data }) : localStorage.team = data }
+  save() { if (!this.real) return; const data = JSON.stringify({ version: this.version, rules: this.rules, projects: this.projects, people: this.people, costs: this.costs, things: this.things }); this.host ? this.tell({ type: 'save', data }) : localStorage.team = data }
   useSample() {
     this.projects = sampleProjects(); const look = (name, job, gender, more) => ({ name, job, gender, ...more }); this.people = [person('patron', sample.patron), person('chief', look('Ece', T('Ana koordinatör'), 'kadin', { height: 170, weight: 64, hair: 'uzun', hairColor: 'kumral', skin: 'acik', eyes: 'kahve', outfit: 'gomlek', color: 'krem', seed: 12 }))];
     const add = (p, manager, ...workers) => { this.people.push(person('manager', manager, { project: p.id })); workers.forEach((w, seat) => this.people.push(person('worker', w, { project: p.id, seat }))) }, [a, b, c] = this.projects;

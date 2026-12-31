@@ -1,6 +1,10 @@
 // Walking: things you cannot walk through, your own steps and jumps, and the way other people find.
 let solids = [], NX = 0, NZ = 0, X0 = 0, Z0 = 0, blocked = new Uint8Array(0); const STEP = .2;
 export const allSolids = () => solids;
+/** Every floor has its own ground. Only one of them is in use at a time. */
+export const ground = () => ({ solids, NX, NZ, X0, Z0, blocked, locks }), useGround = g => { ({ solids, NX, NZ, X0, Z0, blocked, locks } = g) };
+/** How far is the next place where somebody can stand? */
+export const freeNear = at => { const c = cell(at); if (c < 0) return 9; const p = point(c); return Math.hypot(p.x - at.x, p.z - at.z) };
 /** Closed only for you, for example the door of your room while the first office is made. */
 let locks = []; export const lockFor = list => { locks = list };
 /** list: [x from, x to, z from, z to]. area: the same for the whole floor. start: a place where everybody can go. */

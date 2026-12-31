@@ -24,6 +24,7 @@
   #gadget h2 { font: 600 22px Georgia; margin: 0 0 10px } #gadget .agents { padding: 26px 34px } #gadget section { max-width: 1100px; margin: 0 auto 26px } #gadget article { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; padding: 10px 14px; border-radius: 12px; border-left: 6px solid #56618a; background: #1d2740 } #gadget article.on { border-color: #2f9f74 } #gadget article.ask { border-color: #e4683c } #gadget article.wait { border-color: #c9a13c } #gadget article img { width: 50px; height: 50px; border-radius: 11px } #gadget article div { flex: 1; min-width: 0; color: #aab6da } #gadget article b { color: #eef2ff; margin-right: 6px } #gadget article p { margin: 3px 0 0; overflow-wrap: anywhere } #gadget article i { font-style: normal; font-weight: 600 }
   #gadget .history { flex: 1; overflow: auto; padding: 22px 34px; border-top: 1px solid #33406a } #gadget .history > div { display: flex; gap: 10px } #gadget ul { list-style: none; margin: 16px 0; padding: 0 } #gadget li { display: flex; align-items: center; gap: 12px; padding: 4px 0 } #gadget li time { width: 120px; flex: none; color: #aab6da } #gadget li button { background: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; text-align: left } #gadget li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8290b8; font-size: 13px }
   #small { position: fixed; height: 40px; border-radius: 12px 12px 0 0; padding: 0 6px } #small input { flex: 1; min-width: 40px } #small button { padding: 4px 9px; font-size: 13px } .side #card { left: auto; right: 14px; bottom: 66px; transform: none; width: 412px; max-height: calc(100vh - 170px) } .covered #card { box-shadow: 0 0 0 1px #33406a, 0 14px 44px #000a }
+  #decor { position: fixed; left: 50%; bottom: 54px; transform: translateX(-50%); width: min(1180px, calc(100% - 36px)); padding: 9px 14px; border-radius: 14px; background: #1d1a26e6; text-align: center } #decor[hidden] { display: none } #decor p { margin: 7px 0 0; font-weight: 600 } #decor .bad { color: #ff9a86 } #decor button { padding: 4px 8px; font-size: 12.5px } #decor div { display: flex; flex-wrap: wrap; gap: 2px; justify-content: center }
   button { font: inherit; font-weight: 600; color: #fff8ec; background: none; border: 0; border-radius: 9px; padding: 7px 12px; cursor: pointer } button[aria-pressed=true] { background: #fff8ec; color: #241f2e } button:focus-visible { outline: 3px solid #ffb070 }
 </style>
 <body>
@@ -36,17 +37,18 @@
   <div><button data-do="lang:tr" lang="tr" title="Türkçe">TR</button><button data-do="lang:en" lang="en" title="English">EN</button></div>
   <div><button data-do="rate:1">FPS</button><button data-do="limit:1">Sınırsız</button></div>
   <div><button data-do="use:pc">Bilgisayar</button><button data-do="use:tv">Televizyon</button></div>
-  <div><button data-do="order:1">Emir ver</button><button data-do="team:1">Ekip</button></div>
+  <div><button data-do="order:1">Emir ver</button><button data-do="team:1">Ekip</button><button data-do="decor:1">Eşya yerleştir</button></div>
   <div><button data-do="news:done">Örnek haber</button><button data-do="news:ask">Örnek izin</button></div>
 </nav>
 <section id="gadget" hidden></section>
 <div id="small" hidden></div>
 <aside id="maker" aria-label="Kişi" hidden></aside>
 <section id="card" aria-live="polite" hidden></section>
+<div id="decor" hidden></div>
 <div id="build" role="status" hidden></div>
 <div id="speech" aria-live="polite" hidden></div>
 <div id="hint" hidden></div>
-<div id="help">W A S D yürü · Shift hızlan · Boşluk zıpla (basılı tut, hızlan) · Tab fare imleci · E otur ya da kalk · O emir ver · T konuş · Q tokat · 1 / 2 yanıtla</div>
+<div id="help">W A S D yürü · Shift hızlan · Boşluk zıpla (basılı tut, hızlan) · Tab fare imleci · E otur ya da kalk · O emir ver · T konuş · Q tokat · B eşya · 1 / 2 yanıtla</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

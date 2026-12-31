@@ -5,7 +5,7 @@ import { buildOffice } from './office.js';
 import { flat } from './shade.js';
 import { canvasOf } from './materials.js';
 import { buildBoss, buildHall, PITCH, WIDE } from './shared.js';
-import { lockFor, setSolids } from './walk.js';
+import { ground, lockFor, setSolids, useGround } from './walk.js';
 import { T } from './words.js';
 
 const SLOTS = [['N', 0], ['N', -1], ['N', 1], ['S', -1]]; for (let i = 2; i < 17; i++) SLOTS.push(['N', -i], ['N', i], ['S', -i], ['S', i]);
@@ -41,7 +41,8 @@ export class Residence {
   reopen(project) { const c = this.closed.get(project.id); if (!c) return; c.group.traverse(o => { o.geometry?.dispose(); o.userData.map?.dispose() }); c.group.removeFromParent(); this.closed.delete(project.id) }
 
   collect() { this.rooms = [this.boss, this.hall, ...this.offices.values()]; this.front = new Map(this.rooms.filter(r => r !== this.hall).map(r => [r, new THREE.Box3().setFromPoints([r.point(-3.8, 0, -.05), r.point(3.8, 2.7, .05)])])); this.solids() }
-  solids() { const box = this.rooms.reduce((b, r) => b.union(r.box), new THREE.Box3()); setSolids([...this.rooms.flatMap(r => r.solids), ...[...this.closed.values()].map(c => c.solid)], [box.min.x, box.max.x, box.min.z, box.max.z], { x: 0, z: WIDE / 2 }); lockFor(this.locked ? [[-.8, .8, WIDE - .08, WIDE + .08]] : []) }
+  /** `extra` are things that the person put there. */
+  solids() { const before = ground(), box = this.rooms.reduce((b, r) => b.union(r.box), new THREE.Box3()); setSolids([...this.rooms.flatMap(r => r.solids), ...[...this.closed.values()].map(c => c.solid), ...(this.extra?.() ?? [])], [box.min.x, box.max.x, box.min.z, box.max.z], { x: 0, z: WIDE / 2 }); lockFor(this.locked ? [[-.8, .8, WIDE - .08, WIDE + .08]] : []); this.ground = ground(); if (this.away) useGround(before) }
   /** The Patron stays in the room. The other people can still come and go. */
   lock(yes) { this.locked = yes; this.solids() }
   at(x, z) { for (const r of this.rooms) { const { min, max } = r.box; if (x >= min.x - .3 && x <= max.x + .3 && z >= min.z && z <= max.z) return r } return this.hall }
