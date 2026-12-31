@@ -16,6 +16,9 @@ sealed partial class ProcessGroup : IDisposable
 
     public void Add(Process process) => AssignProcessToJobObject(job, process.Handle);
 
+    /// <summary>Did this program start that process, or one of its children?</summary>
+    public bool Has(Process process) => IsProcessInJob(process.Handle, job, out var yes) && yes;
+
     public void Dispose() => CloseHandle(job);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -34,5 +37,6 @@ sealed partial class ProcessGroup : IDisposable
     [LibraryImport("kernel32", StringMarshalling = StringMarshalling.Utf16)] private static partial nint CreateJobObjectW(nint security, string? name);
     [LibraryImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetInformationJobObject(nint job, int kind, ref Limits limits, int size);
     [LibraryImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool AssignProcessToJobObject(nint job, nint process);
+    [LibraryImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsProcessInJob(nint process, nint job, [MarshalAs(UnmanagedType.Bool)] out bool yes);
     [LibraryImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool CloseHandle(nint handle);
 }

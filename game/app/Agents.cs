@@ -149,6 +149,10 @@ sealed class Agents : IDisposable
                 if (!ours && w is not null && past.last > w.Last.AddSeconds(2)) Close(w);
                 if (s.Open != before || !ours && !first) Post(id, new { outside = new { s.Open, said = past.said.LastOrDefault() } });
             }
+            // The other program closed, or it went on to another talk. The second one we see only in the list.
+            var again = open.Values.Any(w => w.Order is not null) && DateTime.UtcNow - listed > TimeSpan.FromSeconds(30) ? await OthersAsync() : null;
+            foreach (var (id, wait) in open.ToArray())
+                if (wait.Order is { } order && (!wait.Others.Any(Lives) || again is not null && !again.Any(o => o.Session.Equals(Text(order, "session"), StringComparison.OrdinalIgnoreCase)))) { open.Remove(id); Post(id, new { gone = "open " + id }); Say(id, order); }
             foreach (var (id, order) in held.ToArray())
                 if (shared.GetValueOrDefault(id) is not { Open: true }) { held.Remove((id, order)); Say(id, order); }
         }
@@ -156,6 +160,84 @@ sealed class Agents : IDisposable
     }
 
     readonly List<(string Id, JsonElement Order)> held = [];
+
+    // ---------- is this talk open in another program? ----------
+    // Claude Code has a documented list of all sessions with a running process: `claude agents --json`. A session can
+    // be quiet and still be open there. We only tell the person. We never close another program.
+
+    /// <summary>Another program with this talk. Without a process number it is a background session that Claude starts again by itself.</summary>
+    sealed record Other(int? Pid, DateTime Start, string Session, bool Busy);
+    /// <summary>A message that waits for your word or for the end of the other program. Without an order: you said "write anyway" for these programs.</summary>
+    sealed record Wait(JsonElement? Order, Other[] Others);
+    readonly Dictionary<string, Wait> open = [];
+    readonly Dictionary<string, object> asking = [];
+    readonly HashSet<string> blind = []; // people who heard already that we cannot look
+
+    /// <summary>The same number can belong to a new program later, so the start time counts too.</summary>
+    static bool Lives(Other o) => o.Pid is not { } pid || (Try(pid) is { } p && Started(p) == o.Start);
+    static Process? Try(int pid) { try { return Process.GetProcessById(pid); } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; } }
+    static DateTime? Started(Process p) { using (p) try { return p.HasExited ? null : p.StartTime; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return DateTime.MinValue; } }
+
+    Task<Other[]?>? list;
+    DateTime listed;
+    /// <summary>Many people can start at once, so one look is good for two seconds.</summary>
+    Task<Other[]?> OthersAsync()
+    {
+        if (list is not null && DateTime.UtcNow - listed < TimeSpan.FromSeconds(2)) return list;
+        listed = DateTime.UtcNow;
+        return list = ReadOthersAsync();
+    }
+
+    /// <summary>null: we could not look. That is not the same as "nobody".</summary>
+    async Task<Other[]?> ReadOthersAsync()
+    {
+        try
+        {
+            using var process = Process.Start(Info(home, ["agents", "--json"]))!;
+            group.Add(process);
+            process.StandardInput.Close();
+            var errors = ReadEndAsync(process.StandardError);
+            string text;
+            try { text = await process.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(15)); }
+            catch (TimeoutException) { process.Kill(entireProcessTree: true); return null; }
+            if (JsonNode.Parse(text) is not JsonArray all) return null;
+            List<Other> found = [];
+            foreach (var one in all)
+            {
+                if ((string?)one?["sessionId"] is not { Length: > 0 } session) continue;
+                var busy = (string?)one["status"] is "busy" or "waiting" || (string?)one["state"] is "working";
+                if ((int?)one["pid"] is not { } pid) { if ((string?)one["state"] is "working" or "blocked") found.Add(new(null, default, session, busy)); continue; }
+                if (Try(pid) is not { } p) continue;
+                bool ours;
+                try { ours = group.Has(p); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { ours = false; }
+                if (!ours && Started(p) is { } start) found.Add(new(pid, start, session, busy));
+            }
+            return [.. found];
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    /// <summary>Looks first, then writes. You can stop the message while we look.</summary>
+    async void Say(string id, JsonElement m)
+    {
+        if (program is null || Text(m, "session") is not { Length: > 0 } session) { Write(id, m); return; }
+        var order = m.Clone();
+        if (Yes(m, "anyway")) { open[id] = new(null, open.GetValueOrDefault(id)?.Others ?? []); Write(id, order); return; }
+        var mark = asking[id] = new object();
+        var all = await OthersAsync();
+        if (asking.GetValueOrDefault(id) != mark) return;
+        asking.Remove(id);
+        var others = all?.Where(o => o.Session.Equals(session, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (others is { Length: 0 }) open.Remove(id);
+        else if (others is null ? blind.Add(id) : open.GetValueOrDefault(id) is not { Order: null } known || others.Except(known.Others, Same).Any())
+        {
+            open[id] = new(order, others ?? [new(null, default, session, false)]);
+            Post(id, new { open = new { sure = others is not null, busy = others?.Any(o => o.Busy) ?? false } });
+            return;
+        }
+        Write(id, order);
+    }
+    static readonly IEqualityComparer<Other> Same = EqualityComparer<Other>.Create((a, b) => a!.Pid == b!.Pid && a.Start == b.Start && a.Session == b.Session, o => o.Pid ?? 0);
 
     sealed class Shared(string session)
     {
@@ -177,10 +259,10 @@ sealed class Agents : IDisposable
         return s.Open = past.open && !ours;
     }
 
-    void Say(string id, JsonElement m)
+    void Write(string id, JsonElement m)
     {
         if (program is null) { Post(id, new { failed = "missing" }); return; }
-        if (Text(m, "session") is { Length: > 0 } talk && !Yes(m, "now") && Taken(id, talk)) { held.Add((id, m.Clone())); Post(id, new { held = true }); return; }
+        if (Text(m, "session") is { Length: > 0 } talk && !Yes(m, "now") && !Yes(m, "anyway") && Taken(id, talk)) { held.Add((id, m.Clone())); Post(id, new { held = true }); return; }
         // Another job, other rules: the same talk goes on in a new process that knows them.
         if (Yes(m, "fresh") && workers.TryGetValue(id, out var old) && !old.Busy) Close(old);
         if (!workers.TryGetValue(id, out var w))
@@ -256,7 +338,7 @@ sealed class Agents : IDisposable
         desk.Close(w.Key);
         if (w.Turns > 0 && !w.Closing) Post(w.Id, new { failed = text.Length > 0 ? text : "stopped" });
         w.Process.Dispose();
-        if (waiting.Count > 0 && (workers.Count < AtTheSameTime || workers.Values.Any(o => !o.Busy))) { var next = waiting[0]; waiting.RemoveAt(0); Say(next.Id, next.Order); }
+        if (waiting.Count > 0 && (workers.Count < AtTheSameTime || workers.Values.Any(o => !o.Busy))) { var next = waiting[0]; waiting.RemoveAt(0); Write(next.Id, next.Order); }
     }
 
     static async Task<string> ReadEndAsync(StreamReader reader)
@@ -271,6 +353,8 @@ sealed class Agents : IDisposable
     {
         waiting.RemoveAll(w => w.Id == id);
         held.RemoveAll(w => w.Id == id);
+        asking.Remove(id);
+        if (open.GetValueOrDefault(id) is { Order: not null }) open.Remove(id);
         if (workers.ContainsKey(id) && shared.TryGetValue(id, out var s)) s.Ended = DateTime.UtcNow.AddSeconds(3);
         if (workers.TryGetValue(id, out var w)) { w.Closing = true; workers.Remove(id); desk.Close(w.Key); w.Kill(); }
         Post(id, new { stopped = true });

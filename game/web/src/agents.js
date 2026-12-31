@@ -112,7 +112,7 @@ export class Link {
   hear(id, e) {
     const record = this.record(id); if (!record?.agent) return; const a = record.agent;
     if (e.ask) return this.request(record, e.ask); if (e.gone) { const q = this.asked.get(e.gone), p = this.person(record); this.asked.delete(e.gone); if (q && p) this.crew.staff.withdraw(p, q.news); return }
-    if (e.task) return this.give(record, e.task); if (e.rules) return this.crew.changeRules(this.boardOf(record, e.rules.board), e.rules); if (e.failed) return this.failed(record, e.failed); if (e.outside) return this.outside(record, e.outside); if (e.spent >= 0) { a.counted = { session: a.session, usd: e.spent }; return } if (e.held) return this.held(record); const m = e.line; if (!m) return;
+    if (e.task) return this.give(record, e.task); if (e.rules) return this.crew.changeRules(this.boardOf(record, e.rules.board), e.rules); if (e.failed) return this.failed(record, e.failed); if (e.outside) return this.outside(record, e.outside); if (e.spent >= 0) { a.counted = { session: a.session, usd: e.spent }; return } if (e.held) return this.held(record); if (e.open) return this.elsewhere(record, e.open); const m = e.line; if (!m) return;
     if (m.type === 'system' && m.subtype === 'init' && m.session_id && a.session !== m.session_id) { a.session = m.session_id; this.team.save(); this.watch() }
     if (m.type === 'assistant') for (const c of m.message?.content ?? []) { if (c.type === 'text' && c.text.trim()) { this.text = c.text; this.page(record, { name: T('Konuşma'), lines: [...(this.pageOf(record, T('Konuşma'))?.lines ?? []), ...wrap(honest(c.text)).map(t => [' ', t]), [' ', '']].slice(-400) }) } if (c.type === 'tool_use') this.tools.set(c.id, { tool: c.name, input: c.input ?? {} }) }
     if (m.type === 'user' && Array.isArray(m.message?.content)) for (const c of m.message.content) if (c.type === 'tool_result') this.worked(record, c);
@@ -121,6 +121,12 @@ export class Link {
   /** The talk is open and busy in Claude. The message waits, so two programs never write to one talk. */
   held(record) {
     const { now } = record.agent; if (!now || now.held) return; now.held = true; const p = this.person(record); if (p) this.crew.staff.send(p, { text: T('Patron, bu konuşma şu an Claude\'da sürüyor. Orası bitince seninkine başlarım.'), choices: [{ label: T('Tamam, bekle'), kind: 'yes' }, { label: T('Orası kapalı, şimdi başla'), kind: 'plain', then: () => { if (record.agent?.now !== now) return; this.game.tell({ type: 'agent', act: 'stop', id: record.id, quiet: true }); this.send(record, { now: true }) } }] });
+  }
+  /** Another program has this talk open, also when it is quiet there. Nothing is written before you choose, or before it closes. */
+  elsewhere(record, { sure, busy }) {
+    const { now } = record.agent, id = `open ${record.id}`; if (!now) return; const news = { urgent: true, text: sure ? T(busy ? 'Patron, bu konuşma başka bir Claude penceresinde açık ve orada şu an iş var. İki yerden yazarsak konuşma karışabilir.' : 'Patron, bu konuşma başka bir Claude penceresinde de açık. İki yerden yazarsak konuşma karışabilir.') : T('Patron, bu konuşma Claude\'da da açık mı, bakamadım. Açıksa önce orayı kapat, yoksa konuşma karışabilir.'), choices: [{ label: T(sure ? 'Bekle, orası kapanınca yaz' : 'Bekle'), kind: 'yes', then: () => this.asked.delete(id) }, { label: T('Yine de yaz'), kind: 'plain', then: () => { this.asked.delete(id); if (record.agent?.now === now) this.send(record, { anyway: true }) } }] };
+    if (!sure) news.choices[0] = { label: T('Yazma'), kind: 'yes', then: () => { this.asked.delete(id); if (record.agent?.now === now) this.stop(record) } };
+    this.asked.set(id, { record, news }); const p = this.person(record); if (p) this.crew.staff.send(p, news);
   }
   finished(record, m) {
     const a = record.agent, { now } = a, text = String(m.result || (m.is_error ? m.errors?.join('\n') || m.subtype : '')).trim(); if (!now) return; if (m.is_error) return this.failed(record, text || 'error'); a.now = null; a.last = text; this.reports.heard(now.heard); this.mark(record);
