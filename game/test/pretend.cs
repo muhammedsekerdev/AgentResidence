@@ -30,6 +30,7 @@ async Task<string> Tool(string name, JsonObject input) => (string)(await Desk("t
 async Task<JsonNode> Ask(string tool, JsonObject input) => JsonNode.Parse(await Tool("ask", new JsonObject { ["tool_name"] = tool, ["input"] = input.DeepClone(), ["tool_use_id"] = "t" + number }))!;
 
 await Desk("initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" });
+var cost = args.Contains("--resume") ? 0.10 : 0;
 var tools = (await Desk("tools/list", []))["tools"]!.AsArray();
 var session = Value("--resume") ?? Guid.NewGuid().ToString();
 void Say(JsonObject line) { line["session_id"] = session; Console.WriteLine(line.ToJsonString()); Console.Out.Flush(); }
@@ -45,6 +46,7 @@ while (await Console.In.ReadLineAsync() is { } line)
 {
     var text = (string)JsonNode.Parse(line)!["message"]!["content"]!;
     Say(new JsonObject { ["type"] = "system", ["subtype"] = "init", ["cwd"] = Environment.CurrentDirectory });
+    Say(new JsonObject { ["type"] = "rate_limit_event", ["rate_limit_info"] = new JsonObject { ["unifiedWindows"] = new JsonObject { ["five_hour"] = new JsonObject { ["utilization"] = 0.45, ["resetsAt"] = DateTimeOffset.Now.AddHours(2).ToUnixTimeSeconds() }, ["seven_day"] = new JsonObject { ["utilization"] = 0.13, ["resetsAt"] = DateTimeOffset.Now.AddDays(4).ToUnixTimeSeconds() } } } });
     var last = $"You said: {text}";
     if (text.Contains("CRASH")) { Console.Error.WriteLine("made-up error"); return 1; }
     if (text.Contains("SLEEP")) await Task.Delay(600000);
@@ -78,6 +80,6 @@ while (await Console.In.ReadLineAsync() is { } line)
         last = $"Answers: {answer["updatedInput"]?["answers"]?.ToJsonString() ?? (string?)answer["message"]}";
     }
     Speak(last);
-    Say(new JsonObject { ["type"] = "result", ["subtype"] = "success", ["is_error"] = false, ["result"] = last });
+    Say(new JsonObject { ["type"] = "result", ["subtype"] = "success", ["is_error"] = false, ["result"] = last, ["total_cost_usd"] = cost += 0.02 });
 }
 return 0;
