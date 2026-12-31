@@ -16,6 +16,16 @@ The slowest place is the long look through the corridor. The frames on the RTX w
 
 While offices are built, the game goes on, but a few frames are slow: up to 0.5 seconds on the RTX. The middle frame takes 6.9 ms.
 
+A full office with 12 people, seen from the back of the room, medium with 1600x900 pixels:
+
+| | 5 people | 12 people |
+|---|---|---|
+| Triangles, draws | 218,000, 48 | 410,000, 75 |
+| RTX 5060 Laptop, no limit | 0.20 ms on the card, 1,850 frames a second | 0.26 ms, 1,020 |
+| Intel graphics | 6.0 ms on the card | 7.7 ms |
+
+The light of a big office is calculated once and saved. It takes 30 to 50 seconds on the RTX and about 5 minutes on the Intel graphics. The old room stays open in this time.
+
 ## GTX 1050 Ti: a guess, not a test
 
 We do not have this card. It is roughly 4 to 5 times slower than the RTX and 4 to 5 times faster than the Intel graphics. From both sides, medium comes to about 2 to 3 ms and low to about 1 to 2 ms. So low should reach 300, and medium is close to the limit.
