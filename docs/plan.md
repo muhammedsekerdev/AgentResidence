@@ -12,13 +12,20 @@
 
 ## Now
 
-Real agents are not connected yet: news, requests, orders and the code on the screens are samples.
+- **Real agents.** Every person except you is one Claude Code session on your computer. Nothing starts before you write something and say yes to the folder of the project. See [connection.md](connection.md).
+- **Orders.** The coordinator of the project gets your words, splits the work, and gives the parts to the workers. When all parts are ready, the coordinator checks them and walks to you.
+- **Requests.** A worker who needs your permission runs to you. The card shows the whole command or the whole change. You say yes or no, and you can write why. Questions come with ready answers and a place for your own.
+- **Talk.** Press T in front of somebody, or use the team list. You can also stop a job or ask for a summary.
+- **Screens** show the changed lines, the terminal, the pictures and the words of that agent. After the game starts again they are empty until the agent works.
+- **The next day.** The talks go on where they stopped. Work that was cut off starts again only after your yes.
 
+- **The computer on your desk** shows what every agent does now. You can talk to them or stop them there. It also has a real browser with tabs, an address line and a history. When somebody comes, the card is next to the page.
+- **The television** in your room opens YouTube or another page. The camera goes near and the picture fills the window. When somebody comes, the video goes on in a small window, and after your answer it is big again. You can also leave it on the wall: it plays there, and it is less loud when you walk away.
+- **The board with the costs** on the wall: today, the last seven days, every agent, and how full your Claude plan is.
 - **The first day.** You describe yourself and the head coordinator, then mark your projects in a list. The app reads this list from the folders of Claude Code on your computer: only the name, the path and one sentence of the README. You can add another folder or write by hand.
 - **Offices.** Each project gets its own room. Your answers choose the topic, color and floor. There are six topics: books and travel, strategy and games, learning, shop, data and finance, general. The game stays open while the rooms are built: first you wait in your room, and the "maintenance" wall of each office goes away when it is ready.
 - **Your room** is for the whole residence. The head coordinator works there, and there is a tall mirror.
 - **New people** get ready behind the door of the break room. The sign shows the name. Then they walk to their desk.
-- **Orders** go from you to the head coordinator, then to the coordinator of the project, then to the workers.
 - **Moving.** Space jumps, and you get faster if you hold it. Tab turns the mouse pointer on and off, so you can use the buttons and the big screens.
 - **Kitchen** in the corridor, with a double teapot and thin tea glasses.
 - **Turkish and English.** All words are in one file, `words.js`.
@@ -33,13 +40,18 @@ Real agents are not connected yet: news, requests, orders and the code on the sc
 5. **Work.** Call a worker and give a task. Permission requests and questions show all details.
 6. **Morning meeting, waiting line, room light.** The manager tells what happened. People who need you wait in a line. The light of a room shows its state.
 7. **Rules on the wall.** The lobby board shows your general rules (your own `CLAUDE.md`), the office board shows the rules of the project, and sticky notes show the rules for one agent.
-8. **Work on the computers.** Every agent has a big screen. While it writes code, the screen shows the lines it changes now. The sample shows made-up code. Screenshots and videos that an agent makes are shown on the screen of that agent, one after another. Go near and press "Yakınlaştır" (zoom): look at the picture with the mouse, or watch the video with sound.
+8. **Work on the computers.** Every agent has a big screen. While it writes code, the screen shows the lines it changes now. Screenshots and videos that an agent makes are shown on the screen of that agent, one after another. Go near and press "Yakınlaştır" (zoom): look at the picture with the mouse, or watch the video with sound.
 9. **Free time.** An agent without work goes to the lobby at random times, sits and drinks tea. After a longer time without work it goes to the terrace for tea and a cigarette. All tea is in thin Turkish tea glasses.
 10. **The slap.** A slap with a good animation. If the agent who slaps has no work, nobody can call it or give it new work for one minute. If it has work, the work goes on. Real work never stops because of the game.
 11. Close the app, open it the next day, go on.
 12. **Two languages.** Turkish and English for menus, questions, signs and speech. The names and rules that you write stay as they are.
 
-Later: a shelf for finished work, a "do not disturb" sign, a file in the hand of the person who asks, a knock on the door, a red light at the desk after an error, sounds, moving furniture, answers for sessions from other places, your own VRM character.
+Ideas that would make the game more useful than a list of sessions:
+
+- **Morning meeting with real news.** The coordinators come one after another and say what was finished yesterday, what is open, and what they need from you.
+- **A shelf for finished work.** Every finished job is a box. Open it to see the changed code and the pictures, and send it back if you do not like it.
+
+Later: a "do not disturb" sign, a file in the hand of the person who asks, a knock on the door, a red light at the desk after an error, sounds, moving furniture, answers for sessions from other places, your own VRM character.
 
 ## Why not Unity
 
