@@ -203,7 +203,7 @@ export class Crew {
     const { game, staff } = this, { you, camera } = game, time = jump || dt; if (this.rest && (this.rest.left -= time) <= 0) { const { done } = this.rest; this.rest = null; done() } if (this.follow) { const g = this.follow.group.position; game.goal.at.set(g.x, .9, g.z) } if (this.quiet && (this.quiet -= time) <= 0) { this.quiet = 0; $('speech').hidden = true }
     if (this.preview) { this.preview.group.rotation.y = this.spin; this.preview.update(dt, camera.position); this.lightUp(this.preview, dt) }
     this.door(time); { const { door } = game.floor.boss; door.visible = game.floor.locked && !staff.people.some(p => Math.hypot(p.group.position.x, p.group.position.z - 3.2) < 1.3) }
-    const boss = you.walking && game.here === game.floor ? { x: you.at.x, z: you.at.z, eye: you.eye, seated: false } : { x: 0, z: 7.1, eye: camera.position, seated: true }; this.slaps.update(time); this.link.reports.move(time); staff.update(time, boss, p => p.shown !== false);
+    const boss = you.walking && game.here === game.floor ? { x: you.at.x, z: you.at.z, eye: you.eye, seated: false, away: !!game.flight?.on } : { x: 0, z: 7.1, eye: camera.position, seated: true }; this.slaps.update(time); this.link.reports.move(time); staff.update(time, boss, p => p.shown !== false);
     for (const p of staff.people) { const g = p.group.position, room = game.floor.at(g.x, g.z), far = g.distanceTo(camera.position); p.shown = room.seen && !p.away; p.group.visible = p.shown && !(you.zoom && g.distanceTo(you.zoom.mesh.getWorldPosition(V)) < 1.6); p.outline.visible = far < 4.5; if (p.shown) game.light.person(p, room, time) }
   }
 }

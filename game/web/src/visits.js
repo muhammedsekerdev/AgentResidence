@@ -29,7 +29,7 @@ export class Staff {
     const at = p.group.position; p.again -= dt; if (p.again <= 0) { p.way = findWay(at, goal).slice(1); if (last) p.way.push(goal); p.again = last ? 99 : .6 } let next = p.way[0]; if (!next) return false;
     const nx = next.x - at.x, nz = next.z - at.z, d = Math.hypot(nx, nz), go = Math.min(d, speed * dt); if (d < .04) p.way.shift(); else { at.x += nx / d * go; at.z += nz / d * go; p.turn = turnTo(p.turn, Math.atan2(nx, nz), 1 - Math.exp(-dt * 9)) } p.pose = speed > 2 ? 'run' : 'walk'; p.step += dt * speed * Math.PI / (speed > 2 ? 1.2 : .7); return true;
   }
-  /** boss: { x, z, eye, seated }. `seen(person)` says if the person is on the screen. */
+  /** boss: { x, z, eye, seated, away }. While the Patron is away (flying), people wait near the window. `seen(person)` says if the person is on the screen. */
   update(dt, boss, seen = () => true) {
     for (const p of [...this.people]) {
       const at = p.group.position, dx = boss.x - at.x, dz = boss.z - at.z, far = Math.hypot(dx, dz); let watch = null;
@@ -42,7 +42,7 @@ export class Staff {
         else { const place = q.group.position; p.turn = turnTo(p.turn, Math.atan2(place.x - at.x, place.z - at.z), 1 - Math.exp(-dt * 6)); watch = eyeOf(q); q.listen = p; p.wait -= dt; if (p.wait <= 0) { p.telling = false; p.talking = false; p.pose = 'stand'; q.listen = null; p.errands.shift(); p.again = 0; p.way = []; e.then?.(); if (p.mail.length || !p.errands.length) this.free(p) } }
       } else if (p.state === 'arrive' || p.state === 'talk' || p.state === 'thanks') {
         watch = boss.eye; p.turn = turnTo(p.turn, Math.atan2(dx, dz), 1 - Math.exp(-dt * 6)); p.wait -= dt;
-        if (p.state === 'arrive' && p.wait <= 0 && !this.talking) { this.talking = p; p.state = 'talk'; p.pose = p.news.urgent ? 'ask' : 'explain'; p.talking = true; p.speak = 1 + p.news.text.length * .045; this.card(p, p.news) }
+        if (p.state === 'arrive' && p.wait <= 0 && !this.talking && !boss.away) { this.talking = p; p.state = 'talk'; p.pose = p.news.urgent ? 'ask' : 'explain'; p.talking = true; p.speak = 1 + p.news.text.length * .045; this.card(p, p.news) }
         if (p.state === 'talk') { p.speak -= dt; if (p.speak < 0) p.talking = false; if (far > 3.2 && !boss.seated) { p.state = 'come'; p.again = 0; this.talking = null; p.talking = false; this.card(null) } }
         if (p.state === 'thanks' && p.wait <= 0) this.free(p)
       } else if (p.state !== 'slap' && p.state !== 'break') { if (p.listen) watch = eyeOf(p.listen); else if (far < 1.9 || p.near && far < 4.2) watch = boss.eye }

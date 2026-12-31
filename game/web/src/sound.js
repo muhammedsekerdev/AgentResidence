@@ -28,6 +28,12 @@ export const SOUNDS = {
     const n = noise(ctx, .3), g = shape(ctx, t, [[.002, .8], [.05, .16], [.22, .001]]); n.connect(filter(ctx, 'highpass', 2600)).connect(g).connect(to); n.start(t); n.stop(t + .3);
     for (let i = 0; i < 26; i++) { const from = t + (i < 10 ? some(0, .03) : some(.05, .5)), long = some(.05, i < 10 ? .3 : .16), o = new OscillatorNode(ctx, { type: 'sine', frequency: some(2300, 8800) }), q = shape(ctx, from, [[.002, i < 10 ? .13 : some(.02, .07)], [long, .0005]]); o.connect(q).connect(to); o.start(from); o.stop(from + long + .02) } return .7;
   },
+  /** A whole window: a heavy blow, the glass that goes to pieces, and a rain of pieces after it. */
+  window(ctx, to, t) {
+    const low = new OscillatorNode(ctx, { type: 'triangle', frequency: 150 }), thud = shape(ctx, t, [[.004, .5], [.16, .001]]); low.frequency.exponentialRampToValueAtTime(52, t + .16); low.connect(thud).connect(to); low.start(t); low.stop(t + .2);
+    for (const [type, f, from, loud, long] of [['highpass', 1500, 0, .5, .5], ['bandpass', 4200, .03, .4, .95], ['highpass', 5200, .28, .14, 1.1]]) { const n = noise(ctx, long + .05), b = n.buffer.getChannelData(0); let k = 1; for (let i = 0; i < b.length; i++) { if (i % 260 === 0) k = Math.random() < .5 ? 1 : .3; b[i] *= k } n.connect(filter(ctx, type, f)).connect(shape(ctx, t + from, [[.003, loud], [long * .3, loud * .3], [long, .0008]])).connect(to); n.start(t + from) }
+    for (let i = 0; i < 64; i++) { const from = t + (i < 22 ? some(0, .06) : some(.08, 1.3)), long = some(.05, i < 22 ? .42 : .2), o = new OscillatorNode(ctx, { type: 'sine', frequency: some(1500, 7600) }), g = shape(ctx, from, [[.002, i < 22 ? some(.03, .07) : some(.02, .06) * (1.5 - (from - t))], [long, .0004]]); o.connect(g).connect(to); o.start(from); o.stop(from + long + .02) } return 1.5;
+  },
   pour(ctx, to, t) { const n = noise(ctx, 1), f = filter(ctx, 'bandpass', 700, 2.4), g = shape(ctx, t, [[.08, .32], [.8, .26], [.96, .001]]); f.frequency.linearRampToValueAtTime(1700, t + .9); n.connect(f).connect(g).connect(to); n.start(t); for (let i = 0; i < 9; i++) drop(ctx, to, t + some(.05, .85), .05); return 1 },
   drip(ctx, to, t) { drop(ctx, to, t, .16); drop(ctx, to, t + some(.05, .11), .09); return .2 },
   /** Hot tea on a shirt. */

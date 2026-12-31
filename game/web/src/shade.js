@@ -78,6 +78,9 @@ export const lineColored = () => paint('line', -1, vec4(film(attribute('color', 
 export const looking = map => paint('looking', 4, vec4(texture(map, vec2(screenUV.x.oneMinus(), screenUV.y)).rgb.mul(vec3(.96, .985, .98)), 1));
 export const footShadow = () => { const r = length(uv().sub(.5)).mul(2); return paint('shadow', 9, vec4(0, 0, 0, smoothstep(1, .1, r).mul(.5)), { transparent: true, depthWrite: false }) };
 
+/** Broken glass in the light of the town. `soft` says how clear a part is: the edges shine. */
+export function shard() { const look = normalize(cameraPosition.sub(positionWorld)), glint = pow(saturate(dot(normalWorld, normalize(sunWay.add(look))).abs()), 20), light = vec3(townSky).mul(1.2).add(vec3(townSun).mul(.4)).add(.1); return paint('shard', 22, vec4(film(light.mul(glint.mul(2).add(1))), saturate(attribute('soft', 'float').add(glint.mul(.4)))), { transparent: true, depthWrite: false, side: THREE.DoubleSide }) }
+
 // ---------- small loose things: a glass of tea, drops, wet places. One light for all of them ----------
 export const handLight = uniform(new THREE.Vector3(.8, .8, .8));
 export function simple(name, order, color, { alpha = 1, edge, solid, edges } = {}) {

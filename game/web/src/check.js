@@ -56,6 +56,7 @@ export async function check(game) {
   }
   if (part.includes('agents')) await agents(); if (part.includes('agents') || part.includes('chain')) await chain(); if (part.includes('real')) await reallyWorks(); if (part.includes('gadgets')) await gadgets(); if (part.includes('sky')) await sky(); if (part.includes('stay')) await stay(); if (part.includes('rules')) await rules(); if (part.includes('take')) await take(); if (part.includes('tea')) await tea(); if (part.includes('design')) await design(); if (part.includes('walls')) await walls(); if (part.includes('door')) await door(); if (part.includes('film')) await film(); if (part.includes('team')) await bigTeam(); if (part.includes('saved')) await saved(); if (part.includes('open')) await opened(); if (part.includes('alone')) await alone(+part.at(-1));
   for (const name of ['slap', 'things', 'plaza', 'online', 'same']) if (part.includes(name)) await (await import('./check-more.js'))[name]({ game, say, run, nap, until, press, keys, inside, shoot, tap, card });
+  if (part.includes('fly')) await (await import('./check-fly.js')).fly({ game, say, run, nap, until, press, inside });
   if (lang !== 'tr') say(!missing.size, `every text is translated (${[...missing].join(' | ')})`); note(bad ? `${bad} checks failed` : 'all checks passed'); return !bad;
 
   /** Waits, answers a card, writes to an agent. talks: this person stands in front of you. tells: the head coordinator brings the news of this person. */
