@@ -10,7 +10,7 @@ The target is a GTX 1050 Ti with 300 frames a second. One frame may take 3.3 ms.
 |---|---|---|---|
 | Low | 1333x750 | 0.2 ms, about 1,900 frames a second | 6.6 to 7.0 ms, about 100 |
 | Medium | 1920x1080 | 0.2 to 0.5 ms, 1,000 to 2,100 | 10.3 to 12.5 ms, about 60 |
-| High | 1920x1080 | 380 to 560 frames a second | not measured |
+| High | 1920x1080 | 230 to 560 frames a second | not measured |
 
 The time is what the graphics card needs for one frame. The frames on the RTX were counted without a limit, on the Intel card with the normal limit of the screen.
 
