@@ -81,6 +81,8 @@ sealed class MainWindow : Form
         var page = view.CoreWebView2;
         page.Settings.AreDefaultContextMenusEnabled = false;
         page.Settings.IsStatusBarEnabled = false;
+        page.Settings.AreBrowserAcceleratorKeysEnabled = false; // Ctrl is the key for crouching, so Ctrl+R or Ctrl+P must do nothing
+        page.Settings.IsZoomControlEnabled = false;
         page.Settings.AreDevToolsEnabled = options.ShotFolder is not null || System.Diagnostics.Debugger.IsAttached;
 
         // Every file comes from this program. The page cannot reach the internet.

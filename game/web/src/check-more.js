@@ -3,7 +3,7 @@ import { heard } from './sounds.js';
 import { BREAK } from './slap.js';
 
 /** A picture of exactly this moment. */
-const snapper = (game, run) => async name => { document.body.classList.add('busy'); game.dry = false; run(.001, null, .001); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); game.dry = true; const heard = new Promise(done => game.host.addEventListener('message', done, { once: true })); game.tell({ type: 'shot', name }); await Promise.race([heard, new Promise(r => setTimeout(r, 8000))]); document.body.classList.remove('busy') };
+export const snapper = (game, run) => async name => { document.body.classList.add('busy'); game.dry = false; run(.001, null, .001); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); game.dry = true; const heard = new Promise(done => game.host.addEventListener('message', done, { once: true })); game.tell({ type: 'shot', name }); await Promise.race([heard, new Promise(r => setTimeout(r, 8000))]); document.body.classList.remove('busy') };
 
 export async function slap({ game, say, run, nap, press }) { const shoot = snapper(game, run);
   const { crew, you, team, ask } = game, { staff, slaps } = crew, sit = p => p.state === 'seat', wait = (test, seconds = 60) => { run(seconds, () => !test(), 1 / 30); return test() }, office = team.projects[0], [one, two] = staff.people.filter(p => p.record.role === 'worker' && p.record.project === office.id);

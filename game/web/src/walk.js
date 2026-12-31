@@ -30,14 +30,17 @@ export function findWay(from, to) {
 }
 
 // ---------- your own steps, with jumps like in old shooter games ----------
-const GRAVITY = 9.2, JUMP = 3.1, TOP = 7.5; // metres and seconds. TOP keeps you inside the walls
-/** body: { at, vx, vz, y, vy, turn }. wish: { f, r, fast, jump }, f and r from -1 to 1. */
+const GRAVITY = 9.2, JUMP = 3.1, TOP = 7.5, LOW = 9.5; // metres and seconds. The most speed: standing, and crouched
+const PUSH = 85, SIDE = .95, BEND = 3; // in the air: how quickly you turn, how much a push to the side gives, and how fast the way follows your eyes
+/** body: { at, vx, vz, y, vy, turn }. wish: { f, r, fast, jump, low }, f and r from -1 to 1. A crouched jump is flatter and faster. */
 export function move(body, wish, dt) {
-  const s = Math.sin(body.turn), c = Math.cos(body.turn), l = Math.hypot(wish.f, wish.r), x = l ? (-s * wish.f + c * wish.r) / l : 0, z = l ? (-c * wish.f - s * wish.r) / l : 0; let ground = body.y <= 0 && body.vy <= 0, landed = false;
-  if (ground && wish.jump) { body.vy = JUMP; ground = false; const speed = Math.hypot(body.vx, body.vz), base = wish.fast ? 3.4 : 2.4; if (l && speed < base) { body.vx = x * base; body.vz = z * base } else if (speed > .5) { const k = Math.min(TOP, speed * 1.1 + .08) / speed; body.vx *= k; body.vz *= k } body.hops = (body.hops ?? 0) + 1 }
-  if (ground) { body.hops = 0; const top = l ? wish.fast ? 3.4 : 1.9 : 0, k = 1 - Math.exp(-dt * 10); body.vx += (x * top - body.vx) * k; body.vz += (z * top - body.vz) * k }
+  const s = Math.sin(body.turn), c = Math.cos(body.turn), l = Math.hypot(wish.f, wish.r), x = l ? (-s * wish.f + c * wish.r) / l : 0, z = l ? (-c * wish.f - s * wish.r) / l : 0; let ground = body.y <= 0 && body.vy <= 0, landed = false; const most = wish.low ? LOW : TOP;
+  if (ground && wish.jump) { body.vy = wish.low ? JUMP * .9 : JUMP; ground = false; const speed = Math.hypot(body.vx, body.vz), base = wish.fast || wish.low ? 3.4 : 2.4; if (l && speed < base) { body.vx = x * base; body.vz = z * base } else if (speed > .5) { const k = Math.min(most, wish.low ? speed * 1.17 + .15 : speed * 1.1 + .08) / speed; body.vx *= k; body.vz *= k } body.hops = (body.hops ?? 0) + 1 }
+  if (ground) { body.hops = 0; const top = l ? wish.low ? 1.1 : wish.fast ? 3.4 : 1.9 : 0, k = 1 - Math.exp(-dt * 13); body.vx += (x * top - body.vx) * k; body.vz += (z * top - body.vz) * k }
   else if (l) { // in the air only a small push to the side counts, so turning with A or D makes you faster
-    const now = body.vx * x + body.vz * z, more = Math.min(Math.max(0, .75 - now), 26 * dt); body.vx += x * more; body.vz += z * more; const speed = Math.hypot(body.vx, body.vz); if (speed > TOP) { body.vx *= TOP / speed; body.vz *= TOP / speed }
+    const before = Math.hypot(body.vx, body.vz), now = body.vx * x + body.vz * z, more = Math.min(Math.max(0, SIDE - now), PUSH * dt); body.vx += x * more; body.vz += z * more;
+    if (wish.f > 0 && now > 0 && before > .5) { const d = Math.atan2(body.vx * z - body.vz * x, body.vx * x + body.vz * z), a = Math.max(-BEND * dt, Math.min(BEND * dt, d)), ca = Math.cos(a), sa = Math.sin(a), vx = body.vx; body.vx = vx * ca - body.vz * sa; body.vz = vx * sa + body.vz * ca }
+    const speed = Math.hypot(body.vx, body.vz), end = Math.max(most, Math.min(before, LOW)); if (speed > end) { body.vx *= end / speed; body.vz *= end / speed }
   }
   if (!ground) { body.vy -= GRAVITY * dt; body.y += body.vy * dt; if (body.y <= 0) { body.y = 0; body.vy = 0; landed = true } }
   const speed = Math.hypot(body.vx, body.vz), parts = Math.max(1, Math.ceil(speed * dt / .08)); for (let i = 0; i < parts; i++) { const ox = body.at.x, oz = body.at.z; body.at.x += body.vx * dt / parts; body.at.z += body.vz * dt / parts; if (push(body.at)) { const t = dt / parts; body.vx = (body.at.x - ox) / t; body.vz = (body.at.z - oz) / t; const n = Math.hypot(body.vx, body.vz); if (n > speed && n) { body.vx *= speed / n; body.vz *= speed / n } } }
